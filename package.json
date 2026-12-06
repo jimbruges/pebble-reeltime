@@ -10,14 +10,10 @@
     "uuid": "7c56478b-43bf-4260-9c2e-b6f7480d763e",
     "sdkVersion": "3",
     "enableMultiJS": true,
-    "targetPlatforms": ["emery"],
+    "targetPlatforms": ["emery", "flint"],
     "watchapp": { "watchface": true },
     "capabilities": ["configurable"],
     "messageKeys": [
-      "REQUEST_FISH",
-      "FISH_META",
-      "FISH_CHUNK",
-      "FISH_END",
       "SETTINGS",
       "BORDER",
       "SEEDMODE",
@@ -25,10 +21,16 @@
       "BGCOLOR",
       "FGCOLOR",
       "TEXTCOLOR",
-      "LINEWIDTH"
+      "LINEWIDTH",
+      "FLICK"
     ],
     "resources": {
       "media": [
+      {
+        "type": "raw",
+        "name": "SYLLABLES",
+        "file": "data/syllables.bin"
+      },
       {
         "name": "MENU_ICON",
         "file": "images/menu_icon.png",

@@ -1,6 +1,9 @@
 import os.path
 
 top = '.'
+
+# platforms whose CPU has a single-precision FPU we have tested on
+FPU_PLATFORMS = ['flint']
 out = 'build'
 
 def options(ctx):
@@ -18,8 +21,19 @@ def build(ctx):
         ctx.env = ctx.all_envs[platform]
         ctx.set_group(ctx.env.PLATFORM_NAME)
         app_elf = '{}/pebble-app.elf'.format(ctx.env.BUILD_DIR)
-        ctx.pbl_build(source=ctx.path.ant_glob('src/c/**/*.c'),
-                      target=app_elf, bin_type='app')
+        # The fish generator is float-heavy. The SDK builds apps soft-float
+        # for Cortex-M3; on flint (nRF52840, Cortex-M4F) this file is built
+        # for the hardware FPU instead (softfp ABI, so it links with the rest)
+        # which makes it ~20x faster.
+        gen = platform + '_fishgen'
+        gen_flags = ['-Os', '-fno-math-errno']
+        if platform in FPU_PLATFORMS:
+            gen_flags += ['-mcpu=cortex-m4', '-mfpu=fpv4-sp-d16',
+                          '-mfloat-abi=softfp']
+        ctx(features='c', source=ctx.path.ant_glob('src/c/fishgen/*.c'),
+            target=gen, cflags=gen_flags)
+        ctx.pbl_build(source=ctx.path.ant_glob('src/c/*.c'),
+                      target=app_elf, bin_type='app', use=[gen])
         if build_worker:
             worker_elf = '{}/pebble-worker.elf'.format(ctx.env.BUILD_DIR)
             binaries.append({'platform': platform, 'app_elf': app_elf,

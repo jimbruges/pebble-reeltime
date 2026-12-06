@@ -21,7 +21,7 @@
 
 ReelTime is a watchface that draws you a brand-new fish.
 
-Every hour (or every 12 hours, or every minute - your choice) ReelTime generates a unique, procedurally drawn fish: fins, scales, spots and all, in the style of the open-source fishdraw project. The drawing happens on your phone, streams to your watch, and is revealed with a pen-plotter style animation, one stroke at a time.
+Every hour (or every 12 hours, or every minute - your choice) ReelTime generates a unique, procedurally drawn fish: fins, scales, spots and all, in the style of the open-source fishdraw project. The drawing happens right on your watch, no phone needed, and is revealed with a pen-plotter style animation, one stroke at a time. Flick your wrist for a new fish.
 
 Features:
 - New fish every hour, 12 hours, or minute - configurable in settings
@@ -31,7 +31,7 @@ Features:
 - Optional border frame and three line weights: thin, medium, bold
 - Black & white or full colour - looks great on any Pebble
 
-Fish artwork is generated with fishdraw by LingDong- (MIT licence), running in PebbleKit JS on your phone and streamed to the watch. ReelTime is open source.
+Fish artwork is generated with fishdraw by LingDong- (MIT licence), ported to C to run on the watch. ReelTime is open source.
 
 Set the interval to 1 minute and watch fish appear all day.
 
