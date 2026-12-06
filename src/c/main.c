@@ -22,6 +22,8 @@
 #define PKEY_TXT 6
 #define PKEY_LW 7
 #define PKEY_FLICK 8
+#define PKEY_STATS 9
+#define PKEY_VERTICAL 10
 
 #if PBL_DISPLAY_HEIGHT >= 228
 // emery 200x228
@@ -38,6 +40,13 @@
 #define NAME_FONT_KEY_0 FONT_KEY_DROID_SERIF_28_BOLD
 #define NAME_FONT_KEY_1 FONT_KEY_GOTHIC_18_BOLD
 #define NAME_FONT_KEY_2 FONT_KEY_GOTHIC_14
+// vertical layout: fish on the left, time and date stacked in a column on
+// the right, name (if any) in a row along the bottom
+#define V_COL_W 64
+#define V_NAME_H 28
+#define V_TIME_LINE 34
+#define V_DATE_LINE 32
+#define V_GAP 8
 #else
 // 144x168 (flint / Pebble 2 Duo, diorite, basalt)
 #define FRAME_BOTTOM 92
@@ -53,9 +62,12 @@
 #define NAME_FONT_KEY_0 FONT_KEY_GOTHIC_18_BOLD
 #define NAME_FONT_KEY_1 FONT_KEY_GOTHIC_14_BOLD
 #define NAME_FONT_KEY_2 FONT_KEY_GOTHIC_14
+#define V_COL_W 50
+#define V_NAME_H 22
+#define V_TIME_LINE 32
+#define V_DATE_LINE 24
+#define V_GAP 8
 #endif
-#define TEXT_X 2
-
 #define TEXT_X 2
 
 #define INBOX_SIZE 256
@@ -69,11 +81,20 @@
 // a little coarser.
 #define GEN_POOL_MAX 24576
 #define GEN_POOL_MIN 12288
-#define GEN_HEAP_RESERVE 1536  // left free for the system
+#define GEN_HEAP_RESERVE 1024  // left free for the system
 #define GEN_SLICE_MS 40        // work per timer callback
 #define GEN_GAP_MS 5           // pause between slices so the UI stays live
 
 #define FLICK_COOLDOWN_MS 1500
+
+// "how this fish was made", shown in the frame's top-left corner while the
+// fish is drawn and for a while after
+#define STATS_SHOW_MS 10000
+#if PBL_DISPLAY_HEIGHT >= 228
+#define STATS_FONT_KEY FONT_KEY_GOTHIC_14
+#else
+#define STATS_FONT_KEY FONT_KEY_GOTHIC_09
+#endif
 
 typedef enum {
   Interval60 = 60,
@@ -111,12 +132,19 @@ static GFont s_name_font;
 static int s_border = 0;
 static int s_seedmode = 1;
 static int s_flick = 1;
+static int s_show_stats = 1;
+static char s_stats[128];
+static bool s_stats_visible = false;
+static AppTimer *s_stats_timer = NULL;
+static GFont s_stats_font;
 static GColor s_bg = {.argb = GColorWhiteARGB8};
 static GColor s_fg = {.argb = GColorBlackARGB8};
 static GColor s_txt = {.argb = GColorBlackARGB8};
 static int s_lw = 1;
 static int s_reply_tries = 0;
 static int s_win_w = 200;
+static int s_win_h = 228;
+static int s_vertical = 0;
 
 static GRect s_frame_rect;
 static GRect s_name_box;
@@ -124,6 +152,9 @@ static GRect s_time_box;
 static GRect s_date_box;
 static char s_time_str[16];
 static char s_date_str[16];
+// vertical layout: hours, minutes, weekday, day, month
+static GRect s_col_box[5];
+static char s_col_str[5][8];
 
 static void check_bucket(bool force);
 static void prv_update_flick_subscription(void);
@@ -132,12 +163,30 @@ static int32_t current_bucket(void) {
   return (int32_t)time(NULL) / s_interval_s;
 }
 
-static GRect frame_rect_for(int win_w, int border, int no_name) {
-  int bottom = no_name ? SEED_FRAME_BOTTOM : FRAME_BOTTOM;
-  if (border) {
-    return GRect(2, 2, win_w - 4, bottom - 2);
+// The fish frame and text boxes for the current settings.
+static void prv_compute_layout(void) {
+  int w = s_win_w, h = s_win_h;
+  if (!s_vertical) {
+    int bottom = s_seedmode ? SEED_FRAME_BOTTOM : FRAME_BOTTOM;
+    s_frame_rect = s_border ? GRect(2, 2, w - 4, bottom - 2) : GRect(0, 0, w, bottom);
+    s_name_box = GRect(TEXT_X, NAME_Y, w - 2 * TEXT_X, NAME_H);
+    s_time_box = GRect(TEXT_X, TIME_Y, w - 2 * TEXT_X, TIME_H);
+    s_date_box = GRect(TEXT_X, DATE_Y, w - 2 * TEXT_X, DATE_H);
+    return;
   }
-  return GRect(0, 0, win_w, bottom);
+  int bottom = s_seedmode ? h : h - V_NAME_H;  // no name row in seed mode
+  int fw = w - V_COL_W;
+  s_frame_rect = s_border ? GRect(2, 2, fw - 4, bottom - 4) : GRect(0, 0, fw, bottom);
+  s_name_box = GRect(TEXT_X, h - V_NAME_H - 4, w - 2 * TEXT_X, V_NAME_H + 4);
+  // centre the column block in the height above the name row; system fonts
+  // draw a few px below their box top, hence the -4
+  int block = 2 * V_TIME_LINE + V_GAP + 3 * V_DATE_LINE;
+  int y = (bottom - block) / 2 - 4;
+  for (int k = 0; k < 5; k++) {
+    int lh = k < 2 ? V_TIME_LINE : V_DATE_LINE;
+    s_col_box[k] = GRect(fw, y, V_COL_W, lh + 8);
+    y += lh + (k == 1 ? V_GAP : 0);
+  }
 }
 
 // --- reveal animation -------------------------------------------------
@@ -249,6 +298,20 @@ static void prv_fish_layer_update(Layer *layer, GContext *ctx) {
     prv_draw_seg(ctx, cur, next, s_lw);
     cur = next;
   }
+
+  if (s_stats_visible && s_stats[0]) {
+    GRect box = GRect(2, 1, bounds.size.w - 4, bounds.size.h - 2);
+    GSize sz = graphics_text_layout_get_content_size(
+        s_stats, s_stats_font, box, GTextOverflowModeWordWrap, GTextAlignmentLeft);
+    if (s_vertical) {  // the head is at the top; use the bottom corner
+      box.origin.y = bounds.size.h - sz.h - 4;
+    }
+    graphics_context_set_fill_color(ctx, s_bg);
+    graphics_fill_rect(ctx, GRect(0, box.origin.y - 1, sz.w + 5, sz.h + 4), 0, GCornerNone);
+    graphics_context_set_text_color(ctx, s_txt);
+    graphics_draw_text(ctx, s_stats, s_stats_font, box, GTextOverflowModeWordWrap,
+                       GTextAlignmentLeft, NULL);
+  }
 }
 
 static void prv_labels_layer_update(Layer *layer, GContext *ctx) {
@@ -256,6 +319,13 @@ static void prv_labels_layer_update(Layer *layer, GContext *ctx) {
   graphics_draw_text(ctx, s_name, s_name_font, s_name_box,
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter,
                      NULL);
+  if (s_vertical) {
+    for (int k = 0; k < 5; k++) {
+      graphics_draw_text(ctx, s_col_str[k], k < 2 ? s_serif : s_date_font, s_col_box[k],
+                         GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+    }
+    return;
+  }
   graphics_draw_text(ctx, s_time_str, s_serif, s_time_box,
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter,
                      NULL);
@@ -294,9 +364,24 @@ static void prv_update_time_strings(void) {
   strftime(s_time_str, sizeof(s_time_str),
            clock_is_24h_style() ? "%H:%M" : "%I:%M %p", t);
   strftime(s_date_str, sizeof(s_date_str), "%a %d %b", t);
+  static const char *const COL_FMT[5] = {"%H", "%M", "%a", "%d", "%b"};
+  for (int k = 0; k < 5; k++) {
+    strftime(s_col_str[k], sizeof(s_col_str[k]),
+             k == 0 && !clock_is_24h_style() ? "%I" : COL_FMT[k], t);
+  }
+  if (!clock_is_24h_style() && s_col_str[0][0] == '0') {  // "09" -> "9"
+    memmove(s_col_str[0], s_col_str[0] + 1, strlen(s_col_str[0]));
+  }
   for (char *p = s_date_str; *p != '\0'; p++) {
     if (*p >= 'a' && *p <= 'z') {
       *p -= 32;
+    }
+  }
+  for (int k = 2; k < 5; k++) {
+    for (char *p = s_col_str[k]; *p != '\0'; p++) {
+      if (*p >= 'a' && *p <= 'z') {
+        *p -= 32;
+      }
     }
   }
 }
@@ -305,6 +390,56 @@ static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
   prv_update_time_strings();
   layer_mark_dirty(s_labels_layer);
   check_bucket(false);
+}
+
+// --- generation stats -------------------------------------------------
+
+static void prv_hide_stats(void *ctx) {
+  s_stats_timer = NULL;
+  if (s_stats_visible) {
+    s_stats_visible = false;
+    layer_mark_dirty(s_fish_layer);
+  }
+}
+
+static void prv_cancel_stats(void) {
+  if (s_stats_timer) {
+    app_timer_cancel(s_stats_timer);
+    s_stats_timer = NULL;
+  }
+  s_stats_visible = false;
+}
+
+// "1234" -> "1.2" (thousandths to one decimal)
+static void prv_fmt_k(char *buf, size_t n, uint32_t v) {
+  snprintf(buf, n, "%lu.%lu", (unsigned long)(v / 1000), (unsigned long)(v % 1000 / 100));
+}
+
+static void prv_set_stats(const FishStats *st, uint32_t ms, uint16_t polys) {
+  static const char *const BODY[] = {"scales", "speckled scales", "crosshatch", "fin rays"};
+  static const char *const PATTERN[] = {"", " + spots", " + blotches", " + stripes",
+                                        " + dots"};
+  char t[16], out[16], mem[16];
+  if (ms < 600000) {
+    prv_fmt_k(t, sizeof(t), ms);
+  } else {  // the clock went backwards (emulator)
+    strcpy(t, "?");
+  }
+  prv_fmt_k(out, sizeof(out), st->out_bytes);
+  prv_fmt_k(mem, sizeof(mem), st->arena_peak);
+  const char *note = st->truncated ? "\nsimplified, some lines cut"
+                     : st->eps > 0.46f ? "\nsimplified to fit"
+                                       : "";
+  snprintf(s_stats, sizeof(s_stats), "%s%s\n%ss, %lu steps\n%u lines, %s KB\n%s KB memory%s",
+           BODY[st->scale_type & 3], PATTERN[st->pattern_type < 5 ? st->pattern_type : 0], t,
+           (unsigned long)st->units, (unsigned)polys, out, mem, note);
+  prv_cancel_stats();
+  if (s_show_stats) {
+    s_stats_visible = true;
+    // stay up through the reveal animation and a while after it
+    s_stats_timer = app_timer_register(REVEAL_TICK_MS * REVEAL_TOTAL_TICKS + STATS_SHOW_MS,
+                                       prv_hide_stats, NULL);
+  }
 }
 
 // --- fish generation --------------------------------------------------
@@ -370,6 +505,7 @@ static void prv_gen_step(void *ctx) {
   s_name[sizeof(s_name) - 1] = '\0';
   s_name_font = prv_pick_name_font(s_name);
   layer_mark_dirty(s_labels_layer);
+  prv_set_stats(&st, fg_clock_ms() - s_gen_start_ms, res.npolys);
   APP_LOG(APP_LOG_LEVEL_INFO,
           "fish %s: %lums, %lu units (longest %lums in stage %d), %d polys, %luB, arena %luB, "
           "eps x100 %d%s",
@@ -387,6 +523,7 @@ static void prv_gen_step(void *ctx) {
 static void prv_start_gen(const char *seed, bool named) {
   prv_stop_gen();
   prv_free_fish();
+  prv_cancel_stats();
   s_name[0] = '\0';
   layer_mark_dirty(s_fish_layer);
   layer_mark_dirty(s_labels_layer);
@@ -400,7 +537,8 @@ static void prv_start_gen(const char *seed, bool named) {
   APP_LOG(APP_LOG_LEVEL_INFO, "generating \"%s\" (pool %lu of %lu free)", seed,
           (unsigned long)pool, (unsigned long)heap_bytes_free());
   s_gen_start_ms = fg_clock_ms();
-  if (!fishgen_begin(seed, named, s_frame_rect.size.w, s_frame_rect.size.h, pool)) {
+  if (!fishgen_begin(seed, named, s_frame_rect.size.w, s_frame_rect.size.h, s_vertical,
+                     pool)) {
     APP_LOG(APP_LOG_LEVEL_ERROR, "fishgen_begin failed");
     return;
   }
@@ -470,6 +608,8 @@ static void prv_send_settings_reply(void *ctx) {
   dict_write_int32(iter, MESSAGE_KEY_TEXTCOLOR, s_txt.argb);
   dict_write_int32(iter, MESSAGE_KEY_LINEWIDTH, s_lw);
   dict_write_int32(iter, MESSAGE_KEY_FLICK, s_flick);
+  dict_write_int32(iter, MESSAGE_KEY_SHOWSTATS, s_show_stats);
+  dict_write_int32(iter, MESSAGE_KEY_VERTICAL, s_vertical);
   r = app_message_outbox_send();
   if (r != APP_MSG_OK) {
     if (s_reply_tries++ < 4) {
@@ -482,6 +622,21 @@ static void prv_send_settings_reply(void *ctx) {
   APP_LOG(APP_LOG_LEVEL_INFO, "settings reply sent");
 }
 
+// Re-lay out after a settings change; a new frame shape needs a new fish
+// (it is fitted to the frame when generated).
+static void prv_apply_layout(void) {
+  GRect old = s_frame_rect;
+  prv_compute_layout();
+  layer_set_frame(s_fish_layer, s_frame_rect);
+  s_name_font = prv_pick_name_font(s_name);
+  layer_mark_dirty(s_fish_layer);
+  layer_mark_dirty(s_labels_layer);
+  if (!grect_equal(&old, &s_frame_rect) || s_bucket < 0) {
+    s_bucket = -1;
+    check_bucket(true);
+  }
+}
+
 static void prv_inbox_received(DictionaryIterator *iter, void *context) {
   Tuple *tuple;
 
@@ -492,14 +647,7 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
       APP_LOG(APP_LOG_LEVEL_INFO, "border -> %d", b);
       s_border = b;
       persist_write_int(PKEY_BORDER, s_border);
-      GRect old = s_frame_rect;
-      s_frame_rect = frame_rect_for(s_win_w, s_border, s_seedmode);
-      if (!grect_equal(&old, &s_frame_rect)) {
-        layer_set_frame(s_fish_layer, s_frame_rect);
-        layer_mark_dirty(s_fish_layer);
-        s_bucket = -1;
-        check_bucket(true);
-      }
+      prv_apply_layout();
     }
     // SETTINGS / SEEDMODE may be present in the same message
   }
@@ -511,10 +659,8 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
       APP_LOG(APP_LOG_LEVEL_INFO, "seed mode -> %d", m);
       s_seedmode = m;
       persist_write_int(PKEY_SEEDMODE, s_seedmode);
-      s_frame_rect = frame_rect_for(s_win_w, s_border, s_seedmode);
-      layer_set_frame(s_fish_layer, s_frame_rect);
-      layer_mark_dirty(s_fish_layer);
-      s_bucket = -1;
+      s_bucket = -1;  // named and seeded fish differ: always a new one
+      prv_apply_layout();
       check_bucket(true);
     }
   }
@@ -580,6 +726,31 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
     }
   }
 
+  tuple = dict_find(iter, MESSAGE_KEY_VERTICAL);
+  if (tuple) {
+    int v = tuple->value->int32 ? 1 : 0;
+    if (v != s_vertical) {
+      APP_LOG(APP_LOG_LEVEL_INFO, "vertical -> %d", v);
+      s_vertical = v;
+      persist_write_int(PKEY_VERTICAL, v);
+      prv_apply_layout();
+    }
+  }
+
+  tuple = dict_find(iter, MESSAGE_KEY_SHOWSTATS);
+  if (tuple) {
+    int v = tuple->value->int32 ? 1 : 0;
+    if (v != s_show_stats) {
+      APP_LOG(APP_LOG_LEVEL_INFO, "show stats -> %d", v);
+      s_show_stats = v;
+      persist_write_int(PKEY_STATS, v);
+      if (!v && s_stats_visible) {
+        prv_cancel_stats();
+        layer_mark_dirty(s_fish_layer);
+      }
+    }
+  }
+
   tuple = dict_find(iter, MESSAGE_KEY_GET_SETTINGS);
   if (tuple) {
     APP_LOG(APP_LOG_LEVEL_INFO, "get settings");
@@ -628,10 +799,8 @@ static void prv_window_load(Window *window) {
   int w = bounds.size.w;
 
   s_win_w = w;
-  s_frame_rect = frame_rect_for(w, s_border, s_seedmode);
-  s_name_box = GRect(TEXT_X, NAME_Y, w - 2 * TEXT_X, NAME_H);
-  s_time_box = GRect(TEXT_X, TIME_Y, w - 2 * TEXT_X, TIME_H);
-  s_date_box = GRect(TEXT_X, DATE_Y, w - 2 * TEXT_X, DATE_H);
+  s_win_h = bounds.size.h;
+  prv_compute_layout();
 
   s_fish_layer = layer_create(s_frame_rect);
   layer_set_update_proc(s_fish_layer, prv_fish_layer_update);
@@ -650,6 +819,7 @@ static void prv_window_unload(Window *window) {
     s_reveal_timer = NULL;
   }
   prv_stop_gen();
+  prv_cancel_stats();
   layer_destroy(s_fish_layer);
   layer_destroy(s_labels_layer);
 }
@@ -691,6 +861,13 @@ static void prv_init(void) {
   if (persist_exists(PKEY_FLICK)) {
     s_flick = persist_read_int(PKEY_FLICK) ? 1 : 0;
   }
+  if (persist_exists(PKEY_VERTICAL)) {
+    s_vertical = persist_read_int(PKEY_VERTICAL) ? 1 : 0;
+  }
+  if (persist_exists(PKEY_STATS)) {
+    s_show_stats = persist_read_int(PKEY_STATS) ? 1 : 0;
+  }
+  s_stats_font = fonts_get_system_font(STATS_FONT_KEY);
   srand((unsigned)time(NULL));
   s_syllables = resource_get_handle(RESOURCE_ID_SYLLABLES);
 

@@ -1051,7 +1051,8 @@ static int dp_simplify(P *p, int n, R eps) {
 static struct {
   bool out;  // false: only measure the extent
   BB bb;
-  R s, ox, oy, eps;
+  R xa, xb, xc, ya, yb, yc;  // frame transform: X = xa x + xb y + xc, Y = ...
+  R eps;
   uint32_t top;  // end of the output (A_hi at the fit)
   uint32_t len;  // set by finalize()
   uint16_t np;
@@ -1063,6 +1064,11 @@ static struct {
 static inline uint8_t to_px(R v) {
   R f = rfloor(v + 0.5f);
   return f <= 0 ? 0 : f >= 254 ? 254 : (uint8_t)f;
+}
+
+// model coordinates -> frame pixels
+static inline P xf(P p) {
+  return pt(SK.xa * p.x + SK.xb * p.y + SK.xc, SK.ya * p.x + SK.yb * p.y + SK.yc);
 }
 
 // encode n points (x,y byte pairs); o needs 3 * n bytes
@@ -1211,7 +1217,7 @@ static void emit(const P *p, int n) {
     return;
   }
   for (int i = 0; i < n; i++) {
-    q[i] = pt(p[i].x * SK.s + SK.ox, p[i].y * SK.s + SK.oy);
+    q[i] = xf(p[i]);
   }
   int c = out_pixels(q, dp_simplify(q, n, SK.eps), xy);
   if (c >= 2) {
@@ -1230,9 +1236,11 @@ static bool vanishes(const P *p, int n) {
   if (!SK.out) {
     return false;
   }
-  uint8_t X = to_px(p[0].x * SK.s + SK.ox), Y = to_px(p[0].y * SK.s + SK.oy);
+  P f = xf(p[0]);
+  uint8_t X = to_px(f.x), Y = to_px(f.y);
   for (int i = 1; i < n; i++) {
-    if (to_px(p[i].x * SK.s + SK.ox) != X || to_px(p[i].y * SK.s + SK.oy) != Y) {
+    f = xf(p[i]);
+    if (to_px(f.x) != X || to_px(f.y) != Y) {
       return false;
     }
   }
@@ -1473,6 +1481,7 @@ static struct {
   R dot_cs;
   int dot_cols, dot_rows;
   int stage, w, h;
+  bool vertical;
   uint32_t stage_mark, units, max_unit_ms;
   int max_unit_stage;
   char name[48];
@@ -3454,10 +3463,25 @@ static NOINLINE void fit(void) {
   }
   R W = (R)(G.w - 1), H = (R)(G.h - 1);
   R bw = rmax(b.x1 - b.x0, 1), bh = rmax(b.y1 - b.y0, 1);
-  R s = rmin(W / bw, H / bh);
-  SK.s = s;
-  SK.ox = (W - bw * s) / 2 - b.x0 * s;
-  SK.oy = (H - bh * s) / 2 - b.y0 * s;
+  if (G.vertical) {
+    // a quarter turn clockwise: the head (model left) at the top, the back
+    // (model top) on the right
+    R s = rmin(W / bh, H / bw);
+    SK.xa = 0;
+    SK.xb = -s;
+    SK.xc = (W - bh * s) / 2 + b.y1 * s;
+    SK.ya = s;
+    SK.yb = 0;
+    SK.yc = (H - bw * s) / 2 - b.x0 * s;
+  } else {
+    R s = rmin(W / bw, H / bh);
+    SK.xa = s;
+    SK.xb = 0;
+    SK.xc = (W - bw * s) / 2 - b.x0 * s;
+    SK.ya = 0;
+    SK.yb = s;
+    SK.yc = (H - bh * s) / 2 - b.y0 * s;
+  }
   SK.eps = 0.45f;
   SK.out = true;
   SK.top = A_hi;
@@ -3606,7 +3630,8 @@ void fishgen_abort(void) { free_all(); }
 
 bool fishgen_active(void) { return s_active; }
 
-bool fishgen_begin(const char *seed, bool named, int w, int h, uint32_t pool_bytes) {
+bool fishgen_begin(const char *seed, bool named, int w, int h, bool vertical,
+                   uint32_t pool_bytes) {
   free_all();
   memset(&G, 0, sizeof(G));
   memset(&SK, 0, sizeof(SK));
@@ -3628,6 +3653,7 @@ bool fishgen_begin(const char *seed, bool named, int w, int h, uint32_t pool_byt
   s_head = NULL;
   G.w = w;
   G.h = h;
+  G.vertical = vertical;
   s_jsr = str_to_seed(seed);
   if (named) {
     binomen(G.name, sizeof(G.name));
@@ -3682,6 +3708,8 @@ bool fishgen_take(FishResult *out, FishStats *stats) {
     stats->truncated = s_trunc_flag;
     stats->max_unit_ms = G.max_unit_ms;
     stats->max_unit_stage = G.max_unit_stage;
+    stats->scale_type = (uint8_t)G.a.scale_type;
+    stats->pattern_type = (uint8_t)G.a.pattern_type;
   }
   out->len = SK.len;
   out->npolys = SK.np;

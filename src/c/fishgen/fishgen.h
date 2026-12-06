@@ -31,6 +31,9 @@ typedef struct {
   bool truncated;       // ran out of room and dropped some lines
   uint32_t max_unit_ms; // longest single work unit
   int max_unit_stage;   // the stage it ran in
+  uint8_t scale_type;   // body texture: 0 scales, 1 speckled scales,
+                        // 2 crosshatch, 3 fin rays
+  uint8_t pattern_type; // 0 none, 1 spots, 2 blotches, 3 stripes, 4 dots
 } FishStats;
 
 // Provided by the host: a millisecond clock, and syllable `index` of the
@@ -40,9 +43,12 @@ void fg_syllable(uint16_t index, char out[5]);
 
 // Start generating the fish for `seed`. When `named`, a binomen is drawn from
 // the seed first and the fish is seeded from that name (fishdraw's default).
-// The fish is fitted into a w x h frame (at most 255 x 255). All memory,
-// scratch and result, comes from one block of `pool_bytes` allocated now.
-bool fishgen_begin(const char *seed, bool named, int w, int h, uint32_t pool_bytes);
+// The fish is fitted into a w x h frame (at most 255 x 255), lying
+// horizontally (head on the left) or, when `vertical`, turned a quarter turn
+// clockwise (head at the top). All memory, scratch and result, comes from one
+// block of `pool_bytes` allocated now.
+bool fishgen_begin(const char *seed, bool named, int w, int h, bool vertical,
+                   uint32_t pool_bytes);
 
 // Run for about budget_ms. Returns 1 when finished, 0 when more work is
 // left, -1 on failure (out of memory).

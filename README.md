@@ -39,6 +39,13 @@ connection is needed (except to open the settings page).
   frame width).
 - **Flick** (optional, on by default): flicking your wrist draws a new random
   fish, which stays until the next interval begins.
+- **Vertical layout** (optional): the fish swims upwards in a tall frame on the
+  left, with the time and date stacked in a column on the right and the name
+  along the bottom. In time-seeded mode (no name row) the fish is drawn about
+  15% bigger; with names it is about the same size as in the normal layout.
+- **How it was made** (optional, on by default): when a new fish appears, a
+  small panel shows its body type and pattern, how long it took, its line
+  count and size, and the memory used; it hides 10 s after the fish is drawn.
 - Settings are persisted on the watch, so everything survives reboots and
   phone disconnections.
 
@@ -53,7 +60,9 @@ Open the config page from the Pebble app (watchface → settings):
 | Border | thin frame around the fish, on/off |
 | Colours | background, fish, text — 19-colour swatches or random |
 | Line thickness | Thin (1px) / Normal (2px) / Bold (3px) |
+| Draw the fish vertically | on/off |
 | Flick to draw a new fish | on/off |
+| Show how each fish was made | on/off |
 
 ## Building
 

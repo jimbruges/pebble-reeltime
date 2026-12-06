@@ -3,6 +3,7 @@
 //
 //   gcc -m32 -O2 -fno-math-errno -Wall -Wextra -o fishgen_test tools/fishgen_test.c -lm
 //   ./fishgen_test OUT_DIR W H POOL_BYTES NAMED SEED...
+// (a negative W draws the fish vertically in a |W| x H frame)
 // (-m32: pointer sizes as on the watch, so the memory figures match.)
 // Run it from the repository root (it reads resources/data/syllables.bin).
 #ifndef FG_DESKTOP
@@ -38,6 +39,10 @@ int main(int argc, char **argv) {
   fclose(sf);
   const char *dir = argv[1];
   int w = atoi(argv[2]), h = atoi(argv[3]);
+  bool vertical = w < 0;
+  if (vertical) {
+    w = -w;
+  }
   uint32_t pool = (uint32_t)atoi(argv[4]);
   bool named = atoi(argv[5]) != 0;
   int fails = 0;
@@ -46,7 +51,7 @@ int main(int argc, char **argv) {
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     s_dbg_lo = s_dbg_hi = s_dbg_lo_stage = 0;
-    if (!fishgen_begin(seed, named, w, h, pool)) {
+    if (!fishgen_begin(seed, named, w, h, vertical, pool)) {
       printf("%s: begin failed\n", seed);
       fails++;
       continue;

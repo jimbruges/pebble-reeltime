@@ -9,7 +9,7 @@ var VALID_INTERVALS = [60, 3600, 43200];
 
 var s_settings = {
   interval: 3600, border: 0, seedmode: 1,
-  bgcolor: 255, fgcolor: 192, textcolor: 192, lw: 1, flick: 1,
+  bgcolor: 255, fgcolor: 192, textcolor: 192, lw: 1, flick: 1, showstats: 1, vertical: 0,
 };
 var s_config_opener = null;
 
@@ -54,6 +54,8 @@ function cacheSettings(p) {
   if (p.TEXTCOLOR !== undefined) s_settings.textcolor = c8v(p.TEXTCOLOR, s_settings.textcolor);
   if (p.LINEWIDTH !== undefined) s_settings.lw = lwv(p.LINEWIDTH, s_settings.lw);
   if (p.FLICK !== undefined) s_settings.flick = p.FLICK ? 1 : 0;
+  if (p.SHOWSTATS !== undefined) s_settings.showstats = p.SHOWSTATS ? 1 : 0;
+  if (p.VERTICAL !== undefined) s_settings.vertical = p.VERTICAL ? 1 : 0;
 }
 
 // ---- AppMessage from watch --------------------------------------------
@@ -131,8 +133,12 @@ function buildConfigHtml(s) {
         '> Draw a border around the fish<small>Borderless mode lets the fish fill the whole screen</small></label>',
     '<label class="chk"><input type="checkbox" id="tsm"' + (s.seedmode ? ' checked' : '') +
         '> Seed fish with time &amp; date<small>Seeded from the exact date and time, so each hour (or minute) and each day gets its own fish. No Latin name — the fish gets the extra space</small></label>',
+    '<label class="chk"><input type="checkbox" id="vrt"' + (s.vertical ? ' checked' : '') +
+        '> Draw the fish vertically<small>The fish swims upwards; the time and date move to a column on the right. In time-seeded mode the fish is also drawn bigger</small></label>',
     '<label class="chk"><input type="checkbox" id="flk"' + (s.flick ? ' checked' : '') +
         '> Flick to draw a new fish<small>Flick your wrist to draw a new random fish. It stays until the next interval starts</small></label>',
+    '<label class="chk"><input type="checkbox" id="sst"' + (s.showstats ? ' checked' : '') +
+        '> Show how each fish was made<small>Body type, drawing time, line count and memory, in the corner while a new fish is drawn</small></label>',
     '<p class="sub">Colours</p>',
     '<div class="crow"><span>Line thickness</span><div class="seg" id="lwseg">',
     '<b class="sg' + (s.lw === 1 ? ' on' : '') + '" data-v="1" onclick="segpick(this)">Thin</b>',
@@ -167,6 +173,8 @@ function buildConfigHtml(s) {
     'border:document.getElementById("bd").checked?1:0,',
     'seedmode:document.getElementById("tsm").checked?1:0,',
     'flick:document.getElementById("flk").checked?1:0,',
+    'showstats:document.getElementById("sst").checked?1:0,',
+    'vertical:document.getElementById("vrt").checked?1:0,',
     'lw:parseInt(lw,10),',
     'bgcolor:sel("bgs"),fgcolor:sel("fgs"),textcolor:sel("txs")};',
     'var r=encodeURIComponent(JSON.stringify(p));',
@@ -212,6 +220,8 @@ Pebble.addEventListener('webviewclosed', function (e) {
         TEXTCOLOR: c8v(settings.textcolor, s_settings.textcolor),
         LINEWIDTH: lwv(settings.lw, s_settings.lw),
         FLICK: settings.flick ? 1 : 0,
+        SHOWSTATS: settings.showstats ? 1 : 0,
+        VERTICAL: settings.vertical ? 1 : 0,
       };
       cacheSettings(upd);
       console.log('settings: interval=' + s_settings.interval +

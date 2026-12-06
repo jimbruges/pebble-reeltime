@@ -22,7 +22,9 @@
       "FGCOLOR",
       "TEXTCOLOR",
       "LINEWIDTH",
-      "FLICK"
+      "FLICK",
+      "SHOWSTATS",
+      "VERTICAL"
     ],
     "resources": {
       "media": [
