@@ -45,13 +45,15 @@ int main(int argc, char **argv) {
   }
   uint32_t pool = (uint32_t)atoi(argv[4]);
   bool named = atoi(argv[5]) != 0;
+  // FG_RESERVE: px kept clear at the bottom of the frame (for the name)
+  int reserve = getenv("FG_RESERVE") ? atoi(getenv("FG_RESERVE")) : 0;
   int fails = 0;
   for (int a = 6; a < argc; a++) {
     const char *seed = argv[a];
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     s_dbg_lo = s_dbg_hi = s_dbg_lo_stage = 0;
-    if (!fishgen_begin(seed, named, w, h, vertical, pool)) {
+    if (!fishgen_begin(seed, named, w, h, vertical, reserve, pool)) {
       printf("%s: begin failed\n", seed);
       fails++;
       continue;

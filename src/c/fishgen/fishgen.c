@@ -504,6 +504,12 @@ static int pip(const Poly *g, R x, R y) {
 
 static NOINLINE void poly_index(Poly *g, bool persistent) {
   int n = g->n;
+  // Shapes kept for the whole fish (outline, fins) are not indexed: their
+  // indexes held 2-3 KB for the whole run, which on flint left too little
+  // room for the scratch data, and the brute-force test is nearly as fast.
+  if (persistent) {
+    return;
+  }
   if (n < 16 || n > STAMP_CAP) {
     return;
   }
@@ -590,7 +596,7 @@ static NOINLINE void poly_index(Poly *g, bool persistent) {
 
 // ---- segment / polygon intersections
 
-#define MAXIS 64
+#define MAXIS 24  // a line crosses the clip shapes at most ~12 times
 typedef struct {
   R t;
   P xy;
@@ -1177,17 +1183,19 @@ static bool out_squeeze(uint32_t bytes) {
     return false;
   }
   while (A_lo + bytes > A_hi) {
-    if (SK.eps > EPS_MAX) {
+    if (SK.eps >= EPS_MAX) {
       return false;
     }
-    SK.eps *= 1.5f;
+    SK.eps = rmin(SK.eps * 1.5f, EPS_MAX);
     out_recompress();
   }
   return true;
 }
 
 static void out_append(const uint8_t *t, uint32_t len) {
-  if (!room(len + OUT_HEADROOM) && !room(len + 64)) {
+  // leave some room for temporaries if there is plenty, but only squeeze
+  // the stored lines for what this one actually needs
+  if (A_lo + len + OUT_HEADROOM > A_hi && !room(len + 64)) {
     s_trunc_flag = true;
     return;
   }
@@ -1480,7 +1488,7 @@ static struct {
   uint32_t salt;
   R dot_cs;
   int dot_cols, dot_rows;
-  int stage, w, h;
+  int stage, w, h, reserve;
   bool vertical;
   uint32_t stage_mark, units, max_unit_ms;
   int max_unit_stage;
@@ -1488,6 +1496,50 @@ static struct {
 } G;
 
 static bool s_active;
+
+// ---- the generator's own stack
+//
+// The work units nest deeply (clipping inside hatching inside the head...)
+// and the watch gives apps only a 2 KB stack, with the firmware's memory
+// right below it. So the units run on a stack of their own, carved from the
+// end of the pool. They make no system calls, so the firmware never sees it.
+#define FG_STACK_MARK 0xA5
+static uint8_t *s_stack_lo, *s_stack_hi;
+
+#if defined(__arm__) && !defined(FG_DESKTOP)
+// (the push keeps the 8-byte stack alignment the ABI wants)
+static __attribute__((noinline)) void call_on_stack(void (*fn)(void), uint8_t *top) {
+  __asm volatile(
+      "mov r12, sp\n"
+      "mov sp, %[top]\n"
+      "push {r12, lr}\n"
+      "blx %[fn]\n"
+      "pop {r12, lr}\n"
+      "mov sp, r12\n"
+      :
+      : [fn] "r"(fn), [top] "r"(top)
+      : "r0", "r1", "r2", "r3", "r12", "lr", "memory", "cc");
+}
+#endif
+
+static void run_unit(void);
+
+static void run_unit_on_stack(void) {
+#if defined(__arm__) && !defined(FG_DESKTOP)
+  call_on_stack(run_unit, s_stack_hi);
+#else
+  run_unit();
+#endif
+}
+
+// bytes of the generator's stack ever used
+static uint32_t stack_peak(void) {
+  const uint8_t *p = s_stack_lo;
+  while (p < s_stack_hi && *p == FG_STACK_MARK) {
+    p++;
+  }
+  return (uint32_t)(s_stack_hi - p);
+}
 
 // ---- patterns
 
@@ -2249,9 +2301,16 @@ static NOINLINE void eye_b(R ex, R ey, R rad, P *eye0, const Chain *ch) {
     y += noise3(x * 0.1f, y * 0.1f, 33) * 4 - 2;
     trig[j] = pt(x, y);
   }
-  Poly ptrig;
-  poly_set(&ptrig, trig, nt);
-  Chain *c2 = chain_prepend(&ptrig, 0, ch);
+  // (the polygons and hatch state live in the pool, not on the stack)
+  Poly *ptrig = (Poly *)alo_try(2 * sizeof(Poly) + sizeof(Hatch));
+  if (!ptrig) {
+    A_lo = mk;
+    return;
+  }
+  Poly *pe2 = ptrig + 1;
+  Hatch *h = (Hatch *)(ptrig + 2);
+  poly_set(ptrig, trig, nt);
+  Chain *c2 = chain_prepend(ptrig, 0, ch);
   if (!c2) {
     A_lo = mk;
     return;
@@ -2267,11 +2326,9 @@ static NOINLINE void eye_b(R ex, R ey, R rad, P *eye0, const Chain *ch) {
     chain_from(arc, 20, c2, 0);
   }
   chain_from(eye2, 20, c2, 0);
-  Poly pe2;
-  poly_set(&pe2, eye2, 20);
-  Hatch h;
-  if (hatch_init(&h, 1, &pe2, 1, 1.5f, 0, 0, chain_fn, c2)) {
-    while (hatch_unit(&h)) {
+  poly_set(pe2, eye2, 20);
+  if (hatch_init(h, 1, pe2, 1, 1.5f, 0, 0, chain_fn, c2)) {
+    while (hatch_unit(h)) {
     }
   }
   A_lo = mk;
@@ -2324,6 +2381,13 @@ typedef struct {
   P jp0;
   Poly *keep_cf;
   uint32_t mk;
+  // from head_geom() to head_draw()
+  Step s_out, s_eye;
+  Chain ch_eye, ch_inl;
+  P *ol, *il, *eye0;
+  R ex, ey, es;
+  P jp1;
+  bool textures;
 } HeadState;
 
 static HeadState *s_head;  // the head in progress
@@ -2339,7 +2403,10 @@ static HeadState *s_head;  // the head in progress
 
 // textures: draw the shading and veins (the first pass, which only measures
 // the extent of the fish, leaves them out: they stay inside the outline)
-static NOINLINE bool head_begin(R x0, R y0, P p1, P p2, Poly *keep_cf, bool textures) {
+// The head is drawn in two calls so that head_geom()'s big frame (all the
+// geometry) is gone before head_draw() makes the deep drawing calls: the
+// generator's stack is sized by its deepest path.
+static NOINLINE bool head_geom(R x0, R y0, P p1, P p2, Poly *keep_cf, bool textures) {
   const Params *A = &G.a;
   R x1 = p1.x, y1 = p1.y, x2 = p2.x, y2 = p2.y;
   uint32_t mk = A_lo;
@@ -2416,17 +2483,41 @@ static NOINLINE bool head_begin(R x0, R y0, P p1, P p2, Poly *keep_cf, bool text
          ((R)A->has_teeth * 0.5f + 0.5f) * A->jaw_open * PI_F / 4;
   P jp1 = pt(jp0.x + rcos(ja) * jl, jp0.y + rsin(ja) * jl);
 
-  Step s_out = {&outline, 1, 1};
-  Chain ch_eye = {&s_out, 1, NULL, NULL};
+  HP->s_out = (Step){&outline, 1, 1};
+  HP->ch_eye = (Chain){&HP->s_out, 1, NULL, NULL};
+  HP->s_eye = (Step){&peye, 1, 0};
+  HP->ch_inl = (Chain){&HP->s_eye, 1, NULL, NULL};
+  HP->ol = ol;
+  HP->il = il;
+  HP->eye0 = eye0;
+  HP->ex = ex;
+  HP->ey = ey;
+  HP->es = es;
+  HP->jp0 = jp0;
+  HP->jp1 = jp1;
+  HP->hc0 = hc0;
+  HP->hc1 = hc1;
+  HP->hc2 = hc2;
+  HP->jaw = jaw;
+  HP->keep_cf = keep_cf;
+  HP->textures = textures;
+  return true;
+}
+
+static NOINLINE bool head_draw(void) {
+  HeadState *HP = s_head;
+  const Params *A = &G.a;
+  const int n = 20;
+  P *ol = HP->ol, *jaw = HP->jaw, *hc1 = HP->hc1;
+  P jp0 = HP->jp0, jp1 = HP->jp1;
+  uint32_t mk = HP->mk;
   if (A->eye_type) {
-    eye_b(ex, ey, es, eye0, &ch_eye);
+    eye_b(HP->ex, HP->ey, HP->es, HP->eye0, &HP->ch_eye);
   } else {
-    eye_a(ex, ey, es, eye0, &ch_eye);
+    eye_a(HP->ex, HP->ey, HP->es, HP->eye0, &HP->ch_eye);
   }
-  poly_set(&peye, eye0, 20);
-  Step s_eye = {&peye, 1, 0};
-  Chain ch_inl = {&s_eye, 1, NULL, NULL};
-  chain_from(il, 20, &ch_inl, 0);
+  poly_set(&peye, HP->eye0, 20);
+  chain_from(HP->il, 20, &HP->ch_inl, 0);
 
   int nl0, nl1;
   P *lip0 = fish_lip(jp0, hc1[18], 3, &nl0);
@@ -2458,32 +2549,35 @@ static NOINLINE bool head_begin(R x0, R y0, P p1, P p2, Poly *keep_cf, bool text
     vein_line(&pjo.bb, jaw + 10 + 16 * k);
   }
 
-  Step s_l0 = {&plip0, 1, 0}, s_l1 = {&plip1, 1, 0};
-  Chain ch_l0 = {&s_l0, 1, NULL, NULL}, ch_l1 = {&s_l1, 1, NULL, NULL};
+  // (the jaw-line chains reuse the eye's records, done with by now)
+  HP->s_out = (Step){&plip0, 1, 0};
+  HP->s_eye = (Step){&plip1, 1, 0};
+  Chain *ch_l0 = &HP->ch_eye, *ch_l1 = &HP->ch_inl;
+  *ch_l0 = (Chain){&HP->s_out, 1, NULL, NULL};
+  *ch_l1 = (Chain){&HP->s_eye, 1, NULL, NULL};
   if (A->has_teeth) {
-    fish_teeth(jp0, hc1[18], A->teeth_length, -1, A->teeth_space, &ch_l0);
-    fish_teeth(jp0, jp1, A->teeth_length, 1, A->teeth_space, &ch_l1);
+    fish_teeth(jp0, hc1[18], A->teeth_length, -1, A->teeth_space, ch_l0);
+    fish_teeth(jp0, jp1, A->teeth_length, 1, A->teeth_space, ch_l1);
   }
-  chain_from(ol, 3 * n - 2, &ch_l0, 0);  // olines
-  chain_from(lip0, nl0, &ch_l1, 0);      // lip0s
+  chain_from(ol, 3 * n - 2, ch_l0, 0);  // olines
+  chain_from(lip0, nl0, ch_l1, 0);      // lip0s
 
 
   HP->s_le[0] = (Step){&plip0, 1, 0};
   HP->s_le[1] = (Step){&peye, 1, 0};
   HP->ch_le = (Chain){HP->s_le, 2, NULL, NULL};
-  if (!textures || !hatch_init(&HP->h, 0, &outline, 1, 6, -6, -6, chain_fn, &HP->ch_le)) {
+  if (!HP->textures ||
+      !hatch_init(&HP->h, 0, &outline, 1, 6, -6, -6, chain_fn, &HP->ch_le)) {
     HP->h.i = HP->h.iend = 0;
   }
-  HP->v = (Veins){&outline, textures ? A->head_texture_amount : 0, chain_fn, &HP->ch_le};
-  HP->hc0 = hc0;
-  HP->hc1 = hc1;
-  HP->hc2 = hc2;
-  HP->jaw = jaw;
+  HP->v = (Veins){&outline, HP->textures ? A->head_texture_amount : 0, chain_fn, &HP->ch_le};
   HP->lip1 = lip1;
   HP->nl1 = nl1;
-  HP->jp0 = jp0;
-  HP->keep_cf = keep_cf;
   return true;
+}
+
+static NOINLINE bool head_begin(R x0, R y0, P p1, P p2, Poly *keep_cf, bool textures) {
+  return head_geom(x0, y0, p1, p2, keep_cf, textures) && head_draw();
 }
 
 static bool head_unit(void) {
@@ -3451,6 +3545,14 @@ static NOINLINE void setup(void) {
   bb_init(&SK.bb);
 }
 
+// Top of a fish `fh` px tall in a frame `H` px tall: centred above the
+// reserved strip at the bottom if it fits there, else at the top (so it
+// overlaps the strip as little as possible).
+static R fit_top(R H, R fh) {
+  R avail = H - (R)G.reserve;
+  return fh <= avail ? (avail - fh) / 2 : 0;
+}
+
 static NOINLINE void fit(void) {
   G.oset[0] = G.outline;
   G.noset = 1;
@@ -3472,7 +3574,7 @@ static NOINLINE void fit(void) {
     SK.xc = (W - bh * s) / 2 + b.y1 * s;
     SK.ya = s;
     SK.yb = 0;
-    SK.yc = (H - bw * s) / 2 - b.x0 * s;
+    SK.yc = fit_top(H, bw * s) - b.x0 * s;
   } else {
     R s = rmin(W / bw, H / bh);
     SK.xa = s;
@@ -3480,7 +3582,7 @@ static NOINLINE void fit(void) {
     SK.xc = (W - bw * s) / 2 - b.x0 * s;
     SK.ya = 0;
     SK.yb = s;
-    SK.yc = (H - bh * s) / 2 - b.y0 * s;
+    SK.yc = fit_top(H, bh * s) - b.y0 * s;
   }
   SK.eps = 0.45f;
   SK.out = true;
@@ -3631,7 +3733,7 @@ void fishgen_abort(void) { free_all(); }
 bool fishgen_active(void) { return s_active; }
 
 bool fishgen_begin(const char *seed, bool named, int w, int h, bool vertical,
-                   uint32_t pool_bytes) {
+                   int reserve_bottom, uint32_t pool_bytes) {
   free_all();
   memset(&G, 0, sizeof(G));
   memset(&SK, 0, sizeof(SK));
@@ -3642,7 +3744,16 @@ bool fishgen_begin(const char *seed, bool named, int w, int h, bool vertical,
   if (!A_mem) {
     return false;
   }
-  A_size = pool_bytes & ~3u;
+  if (pool_bytes < FG_STACK_BYTES + 4096) {
+    free(A_mem);
+    A_mem = NULL;
+    return false;
+  }
+  // the last FG_STACK_BYTES of the block are the units' stack
+  A_size = (pool_bytes - FG_STACK_BYTES) & ~7u;
+  s_stack_lo = A_mem + A_size;
+  s_stack_hi = s_stack_lo + (FG_STACK_BYTES & ~7u);
+  memset(s_stack_lo, FG_STACK_MARK, (size_t)(s_stack_hi - s_stack_lo));
   A_lo = 0;
   A_hi = A_size;
   A_peak = 0;
@@ -3654,11 +3765,13 @@ bool fishgen_begin(const char *seed, bool named, int w, int h, bool vertical,
   G.w = w;
   G.h = h;
   G.vertical = vertical;
+  G.reserve = reserve_bottom;
+  // every fish gets a Latin name drawn from its seed; a named fish then
+  // grows from the name, an unnamed one from the seed itself (so it is the
+  // same fish as before names were added)
   s_jsr = str_to_seed(seed);
-  if (named) {
-    binomen(G.name, sizeof(G.name));
-    s_jsr = str_to_seed(G.name);
-  }
+  binomen(G.name, sizeof(G.name));
+  s_jsr = str_to_seed(named ? G.name : seed);
   G.stage = ST_SETUP;
   s_active = true;
   return true;
@@ -3675,7 +3788,7 @@ int fishgen_step(uint32_t budget_ms) {
   for (;;) {
     uint32_t u0 = fg_clock_ms();
     int stage = G.stage;
-    run_unit();
+    run_unit_on_stack();
     G.units++;
     uint32_t du = fg_clock_ms() - u0;
     if (du < 600000u && du > G.max_unit_ms) {  // ignore clock steps
@@ -3708,6 +3821,8 @@ bool fishgen_take(FishResult *out, FishStats *stats) {
     stats->truncated = s_trunc_flag;
     stats->max_unit_ms = G.max_unit_ms;
     stats->max_unit_stage = G.max_unit_stage;
+    stats->eps_x100 = (uint16_t)(SK.eps * 100 + 0.5f);
+    stats->stack_peak = stack_peak();
     stats->scale_type = (uint8_t)G.a.scale_type;
     stats->pattern_type = (uint8_t)G.a.pattern_type;
   }

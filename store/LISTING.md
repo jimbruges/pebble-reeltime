@@ -26,7 +26,7 @@ Every hour (or every 12 hours, or every minute - your choice) ReelTime generates
 Features:
 - New fish every hour, 12 hours, or minute - configurable in settings
 - Latin species name, live time and date below the drawing
-- Time-seed mode: fish seeded from the exact date and time, so every hour and every day gets its own fish (deterministic, no name)
+- Time-seed mode: fish seeded from the exact date and time, so every hour and every day gets its own fish (deterministic, with a name made from the same moment)
 - Colour themes: 19 presets, or set your own background, fish and text colours
 - Optional border frame and three line weights: thin, medium, bold
 - Black & white or full colour - looks great on any Pebble

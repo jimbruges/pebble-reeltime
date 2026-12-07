@@ -29,6 +29,41 @@
     "resources": {
       "media": [
       {
+        "type": "font",
+        "name": "FONT_NAME_ITALIC_14",
+        "file": "fonts/DroidSerif-Italic.ttf",
+        "characterRegex": "[ A-Za-z]",
+        "targetPlatforms": ["flint"]
+      },
+      {
+        "type": "font",
+        "name": "FONT_NAME_ITALIC_12",
+        "file": "fonts/DroidSerif-Italic.ttf",
+        "characterRegex": "[ A-Za-z]",
+        "targetPlatforms": ["flint"]
+      },
+      {
+        "type": "font",
+        "name": "FONT_NAME_ITALIC_18",
+        "file": "fonts/DroidSerif-Italic.ttf",
+        "characterRegex": "[ A-Za-z]",
+        "targetPlatforms": ["emery"]
+      },
+      {
+        "type": "font",
+        "name": "FONT_NAME_ITALIC_16",
+        "file": "fonts/DroidSerif-Italic.ttf",
+        "characterRegex": "[ A-Za-z]",
+        "targetPlatforms": ["emery"]
+      },
+      {
+        "type": "font",
+        "name": "FONT_DATE_SERIF_20",
+        "file": "fonts/DroidSerif-Bold.ttf",
+        "characterRegex": "[ 0-9A-Z]",
+        "targetPlatforms": ["flint"]
+      },
+      {
         "type": "raw",
         "name": "SYLLABLES",
         "file": "data/syllables.bin"

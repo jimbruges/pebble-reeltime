@@ -132,9 +132,9 @@ function buildConfigHtml(s) {
     '<label class="chk"><input type="checkbox" id="bd"' + (s.border ? ' checked' : '') +
         '> Draw a border around the fish<small>Borderless mode lets the fish fill the whole screen</small></label>',
     '<label class="chk"><input type="checkbox" id="tsm"' + (s.seedmode ? ' checked' : '') +
-        '> Seed fish with time &amp; date<small>Seeded from the exact date and time, so each hour (or minute) and each day gets its own fish. No Latin name — the fish gets the extra space</small></label>',
+        '> Seed fish with time &amp; date<small>Seeded from the exact date and time, so each hour (or minute) and each day gets its own fish. A Latin name is made up from the same date and time</small></label>',
     '<label class="chk"><input type="checkbox" id="vrt"' + (s.vertical ? ' checked' : '') +
-        '> Draw the fish vertically<small>The fish swims upwards; the time and date move to a column on the right. In time-seeded mode the fish is also drawn bigger</small></label>',
+        '> Draw the fish vertically<small>The fish swims upwards and is drawn bigger; the time and date move to a column on the right</small></label>',
     '<label class="chk"><input type="checkbox" id="flk"' + (s.flick ? ' checked' : '') +
         '> Flick to draw a new fish<small>Flick your wrist to draw a new random fish. It stays until the next interval starts</small></label>',
     '<label class="chk"><input type="checkbox" id="sst"' + (s.showstats ? ' checked' : '') +

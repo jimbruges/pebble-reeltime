@@ -32,22 +32,26 @@ connection is needed (except to open the settings page).
   (UTC, to the minute) at which the current interval started — e.g.
   `2026-10-04 11:00` for hourly, `2026-10-04 11:23` for per-minute — so every
   tick *and* every calendar day gets its own fish, while the same moment always
-  reproduces the same fish on any boot, reinstall, or phone. Turning it on also
-  gives the fish a taller frame by reclaiming the name row.
+  reproduces the same fish on any boot, reinstall, or phone. A Latin name is
+  made up from the same seed.
 - **Random mode** (default pairing with names): each interval gets its own fish
-  with a generated Latin binomen displayed above the time (auto-fitted to the
-  frame width).
+  grown from a generated Latin binomen.
+- The name is set in small italic (Droid Serif Italic) at the bottom of the
+  fish's frame, so the fish keeps its full size: the fish moves up to make
+  room when it can, otherwise the name is written over it.
 - **Flick** (optional, on by default): flicking your wrist draws a new random
   fish, which stays until the next interval begins.
-- **Vertical layout** (optional): the fish swims upwards in a tall frame on the
-  left, with the time and date stacked in a column on the right and the name
-  along the bottom. In time-seeded mode (no name row) the fish is drawn about
-  15% bigger; with names it is about the same size as in the normal layout.
+- **Vertical layout** (optional): the fish swims upwards in a full-height frame
+  on the left, drawn bigger (about 15%), with the time and date stacked in a
+  column on the right and the name along the bottom.
 - **How it was made** (optional, on by default): when a new fish appears, a
   small panel shows its body type and pattern, how long it took, its line
   count and size, and the memory used; it hides 10 s after the fish is drawn.
 - Settings are persisted on the watch, so everything survives reboots and
   phone disconnections.
+- The current fish is saved when the watchface closes, so coming back to it
+  (after a notification or the app menu) shows it instantly instead of
+  generating it again.
 
 ## Settings
 
@@ -56,7 +60,7 @@ Open the config page from the Pebble app (watchface → settings):
 | Setting | Options |
 |---|---|
 | New fish every… | 1 minute / 1 hour / 12 hours |
-| Time-seeded mode | fish seeded from date + time of the interval start; taller frame, no name |
+| Time-seeded mode | fish (and its name) seeded from date + time of the interval start |
 | Border | thin frame around the fish, on/off |
 | Colours | background, fish, text — 19-colour swatches or random |
 | Line thickness | Thin (1px) / Normal (2px) / Bold (3px) |
@@ -108,4 +112,6 @@ gcc -m32 -O2 -fno-math-errno -o fishgen_test tools/fishgen_test.c -lm
   © 2021 Lingdong Huang, MIT License. Ported to C for this
   watchface; the JavaScript it was ported from is in `tools/fishdraw/`,
   and the upstream original is the `vendor/fishdraw/` submodule.
+- Date and name fonts: Droid Serif Bold and Italic by Steve Matteson
+  (Google, Apache License 2.0; see `resources/fonts/DroidSerif.LICENSE`).
 - Built for Pebble / Rebble.

@@ -16,6 +16,10 @@
 #define FG_START 0x01
 #define FG_ABS 0x02
 
+// The work units run on a stack of their own, taken from the end of the
+// pool given to fishgen_begin (deepest use measured is logged as stack_peak).
+#define FG_STACK_BYTES 1440  // ~1120 used at most (the head), plus ~30%
+
 typedef struct {
   uint8_t *data;    // malloc'd; caller frees
   uint32_t len;     // bytes in data
@@ -28,6 +32,8 @@ typedef struct {
   uint32_t out_bytes;   // size of the result
   uint32_t units;       // work units run
   float eps;            // final simplification tolerance (pixels)
+  uint16_t eps_x100;    // the same, in hundredths (no float maths needed)
+  uint16_t stack_peak;  // most of the generator's own stack used
   bool truncated;       // ran out of room and dropped some lines
   uint32_t max_unit_ms; // longest single work unit
   int max_unit_stage;   // the stage it ran in
@@ -41,14 +47,17 @@ typedef struct {
 uint32_t fg_clock_ms(void);
 void fg_syllable(uint16_t index, char out[5]);
 
-// Start generating the fish for `seed`. When `named`, a binomen is drawn from
-// the seed first and the fish is seeded from that name (fishdraw's default).
+// Start generating the fish for `seed`. A Latin binomen is always drawn from
+// the seed first; when `named` the fish is then seeded from that name
+// (fishdraw's default), otherwise from `seed` itself.
 // The fish is fitted into a w x h frame (at most 255 x 255), lying
 // horizontally (head on the left) or, when `vertical`, turned a quarter turn
-// clockwise (head at the top). All memory, scratch and result, comes from one
+// clockwise (head at the top). The bottom `reserve_bottom` px are kept clear
+// (for a label) when the fish fits above them; otherwise the fish is placed
+// at the top of the frame. All memory, scratch and result, comes from one
 // block of `pool_bytes` allocated now.
 bool fishgen_begin(const char *seed, bool named, int w, int h, bool vertical,
-                   uint32_t pool_bytes);
+                   int reserve_bottom, uint32_t pool_bytes);
 
 // Run for about budget_ms. Returns 1 when finished, 0 when more work is
 // left, -1 on failure (out of memory).
