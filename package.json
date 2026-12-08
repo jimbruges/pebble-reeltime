@@ -1,13 +1,13 @@
 {
-  "name": "reeltime-watchface",
-  "author": "jimbruges",
-  "version": "1.0.2",
+  "name": "gyotaku-watchface",
+  "author": "CATEIN",
+  "version": "1.0.0",
   "keywords": ["pebble-app"],
   "private": true,
   "dependencies": {},
   "pebble": {
-    "displayName": "ReelTime",
-    "uuid": "7c56478b-43bf-4260-9c2e-b6f7480d763e",
+    "displayName": "Gyotaku",
+    "uuid": "f89cadd8-ea0d-493e-94f6-b501160585cf",
     "sdkVersion": "3",
     "enableMultiJS": true,
     "targetPlatforms": ["emery", "flint"],

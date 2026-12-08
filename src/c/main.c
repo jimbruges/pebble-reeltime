@@ -1,4 +1,4 @@
-// ReelTime watchface -- draws a procedurally generated fish (a C port of
+// Gyotaku watchface -- draws a procedurally generated fish (a C port of
 // fishdraw, see fishgen/) and the time. The fish is generated on the watch
 // in short slices whenever the interval bucket changes, or when the wrist is
 // flicked (optional). PebbleKit JS only hosts the settings page.

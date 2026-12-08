@@ -1,17 +1,17 @@
-# ReelTime — Rebble app store submission
+# Gyotaku — Rebble app store submission
 
 ## Fields
 
 | Field | Value |
 |---|---|
-| Name | ReelTime |
+| Name | Gyotaku |
 | Type | Watchface |
 | Version | 1.0.0 |
-| Platforms | emery (200×228) only |
-| PBW | `ReelTime-1.0.0.pbw` |
+| Platforms | emery (200×228), flint (144×168) |
+| PBW | `Gyotaku-1.0.0.pbw` |
 | Tagline | Procedural fish, drawn live on your wrist |
 | Website | (optional) |
-| Source code URL | (fill in after GitHub push — run `git remote add origin … && git push -u origin main`) |
+| Source code URL | https://github.com/CATEIN/pebble-reeltime |
 | Support email | (optional) |
 | Category | not required for watchfaces |
 | Store icons | not required for watchfaces |
@@ -19,9 +19,9 @@
 
 ## Description (1080 / 1600 chars)
 
-ReelTime is a watchface that draws you a brand-new fish.
+Gyotaku is a watchface that draws you a brand-new fish.
 
-Every hour (or every 12 hours, or every minute - your choice) ReelTime generates a unique, procedurally drawn fish: fins, scales, spots and all, in the style of the open-source fishdraw project. The drawing happens right on your watch, no phone needed, and is revealed with a pen-plotter style animation, one stroke at a time. Flick your wrist for a new fish.
+Every hour (or every 12 hours, or every minute - your choice) Gyotaku generates a unique, procedurally drawn fish: fins, scales, spots and all, in the style of the open-source fishdraw project. The drawing happens right on your watch, no phone needed, and is revealed with a pen-plotter style animation, one stroke at a time. Flick your wrist for a new fish.
 
 Features:
 - New fish every hour, 12 hours, or minute - configurable in settings
@@ -31,7 +31,7 @@ Features:
 - Optional border frame and three line weights: thin, medium, bold
 - Black & white or full colour - looks great on any Pebble
 
-Fish artwork is generated with fishdraw by LingDong- (MIT licence), ported to C to run on the watch. ReelTime is open source.
+Fish artwork is generated with fishdraw by LingDong- (MIT licence), ported to C to run on the watch. Gyotaku is open source, based on Gyotaku by jimbruges.
 
 Set the interval to 1 minute and watch fish appear all day.
 

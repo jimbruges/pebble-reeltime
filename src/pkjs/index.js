@@ -1,4 +1,4 @@
-// ReelTime phone side: only the settings page. The fish are generated on
+// Gyotaku phone side: only the settings page. The fish are generated on
 // the watch (src/c/fishgen); the watch is the source of truth for settings
 // and sends them here when the page opens.
 'use strict';
@@ -98,7 +98,7 @@ function buildConfigHtml(s) {
   return [
     '<!DOCTYPE html><html><head><meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    '<title>ReelTime Settings</title><style>',
+    '<title>Gyotaku Settings</title><style>',
     'body{font-family:-apple-system,Helvetica,Arial,sans-serif;margin:0;padding:24px;background:#111;color:#eee}',
     'h1{font-size:20px;margin:0 0 4px}p.sub{color:#999;margin:0 0 20px;font-size:13px}',
     '.opt{display:block;border:1px solid #333;border-radius:10px;padding:14px 16px;margin-bottom:10px;cursor:pointer}',
@@ -118,7 +118,7 @@ function buildConfigHtml(s) {
     'button{width:100%;padding:14px;font-size:16px;border:0;border-radius:10px;background:#2ecc71;color:#041;border:none;font-weight:bold;margin-top:10px}',
     'button.alt{background:#444;color:#eee;font-weight:normal}',
     '</style></head><body>',
-    '<h1>&#x1F41F; ReelTime</h1>',
+    '<h1>&#x1F41F; Gyotaku</h1>',
     '<p class="sub">How often should a new fish be drawn?</p>',
     '<label class="opt"><input type="radio" name="iv" value="60"' +
         (s.interval === 60 ? ' checked' : '') +
@@ -239,5 +239,5 @@ Pebble.addEventListener('webviewclosed', function (e) {
 });
 
 Pebble.addEventListener('ready', function () {
-  console.log('ReelTime pkjs ready');
+  console.log('Gyotaku pkjs ready');
 });

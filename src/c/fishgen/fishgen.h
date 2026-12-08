@@ -1,4 +1,4 @@
-// fishgen -- ReelTime's on-watch fish generator (a C port of fishdraw by
+// fishgen -- Gyotaku's on-watch fish generator (a C port of fishdraw by
 // Lingdong Huang, MIT; see fishdraw.LICENSE).
 //
 // Generation runs in small slices: call fishgen_step() from a timer until it

@@ -1,4 +1,4 @@
-# ReelTime
+# Gyotaku
 
 A Pebble watchface that draws a new procedurally generated fish on your wrist.
 
@@ -7,7 +7,11 @@ right on the watch and sketched on screen stroke by stroke. Flick your wrist
 for a new one. The watchface shows the fish, the time, and the date. No phone
 connection is needed (except to open the settings page).
 
-![ReelTime](screenshots/reeltime.png)
+Gyotaku is based on **[ReelTime](https://github.com/jimbruges/pebble-reeltime)**
+by jimbruges, which drew the fish on the phone; this version generates them
+on the watch and adds flick, a vertical layout and a stats panel.
+
+![Gyotaku](screenshots/reeltime.png)
 
 ## How it works
 
@@ -107,6 +111,9 @@ gcc -m32 -O2 -fno-math-errno -o fishgen_test tools/fishgen_test.c -lm
   helpers for previewing the fonts and generating the icon.
 
 ## Credits
+
+- Based on **[ReelTime](https://github.com/jimbruges/pebble-reeltime)** by
+  jimbruges: the watchface idea, layout, settings page and colour themes.
 
 - Fish drawings by **[fishdraw](https://github.com/LingDong-/fishdraw)**
   © 2021 Lingdong Huang, MIT License. Ported to C for this
