@@ -11,7 +11,7 @@ Gyotaku is based on **[ReelTime](https://github.com/jimbruges/pebble-reeltime)**
 by jimbruges, which drew the fish on the phone; this version generates them
 on the watch and adds flick, a vertical layout and a stats panel.
 
-![Gyotaku](screenshots/reeltime.png)
+![Gyotaku](screenshots/gyotaku.png)
 
 ## How it works
 
