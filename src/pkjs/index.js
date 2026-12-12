@@ -9,7 +9,7 @@ var VALID_INTERVALS = [60, 3600, 43200];
 
 var s_settings = {
   interval: 3600, border: 0, seedmode: 1,
-  bgcolor: 255, fgcolor: 192, textcolor: 192, lw: 1, flick: 1, showstats: 1, vertical: 0,
+  bgcolor: 255, fgcolor: 192, textcolor: 192, lw: 1, flick: 1, showstats: 1, vertical: 0, sound: 0,
 };
 var s_config_opener = null;
 
@@ -43,6 +43,12 @@ function lwv(v, dflt) {
   return n;
 }
 
+function sndv(v, dflt) {
+  var n = parseInt(v, 10);
+  if (n !== 0 && n !== 1 && n !== 2) return dflt;
+  return n;
+}
+
 function cacheSettings(p) {
   if (p.SETTINGS !== undefined && VALID_INTERVALS.indexOf(p.SETTINGS) >= 0) {
     s_settings.interval = p.SETTINGS;
@@ -56,6 +62,7 @@ function cacheSettings(p) {
   if (p.FLICK !== undefined) s_settings.flick = p.FLICK ? 1 : 0;
   if (p.SHOWSTATS !== undefined) s_settings.showstats = p.SHOWSTATS ? 1 : 0;
   if (p.VERTICAL !== undefined) s_settings.vertical = p.VERTICAL ? 1 : 0;
+  if (p.SOUND !== undefined) s_settings.sound = sndv(p.SOUND, s_settings.sound);
 }
 
 // ---- AppMessage from watch --------------------------------------------
@@ -94,88 +101,109 @@ function swatches(id, sel) {
   return h + '</div>';
 }
 
+function seg(id, cur, opts) {
+  var h = '<div class="seg" id="' + id + '">';
+  for (var i = 0; i < opts.length; i++) {
+    h += '<b class="' + (opts[i][0] === cur ? 'on' : '') + '" data-v="' + opts[i][0] +
+        '" onclick="segpick(this)">' + opts[i][1] + '</b>';
+  }
+  return h + '</div>';
+}
+
+function tog(id, on, title, note) {
+  return '<label class="row"><span>' + title + (note ? '<small>' + note + '</small>' : '') +
+      '</span><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '></label>';
+}
+
 function buildConfigHtml(s) {
   return [
     '<!DOCTYPE html><html><head><meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     '<title>Gyotaku Settings</title><style>',
-    'body{font-family:-apple-system,Helvetica,Arial,sans-serif;margin:0;padding:24px;background:#111;color:#eee}',
-    'h1{font-size:20px;margin:0 0 4px}p.sub{color:#999;margin:0 0 20px;font-size:13px}',
-    '.opt{display:block;border:1px solid #333;border-radius:10px;padding:14px 16px;margin-bottom:10px;cursor:pointer}',
-    '.opt input{margin-right:10px;transform:scale(1.2)}',
-    '.opt small{display:block;color:#999;margin-left:26px;margin-top:4px;font-size:12px}',
-    '.chk{display:block;border:1px solid #333;border-radius:10px;padding:14px 16px;margin-bottom:10px;cursor:pointer}',
-    '.chk input{margin-right:10px;transform:scale(1.2)}',
-    '.chk small{display:block;color:#999;margin-left:26px;margin-top:4px;font-size:12px}',
-    '.crow{border:1px solid #333;border-radius:10px;padding:12px 14px;margin-bottom:10px}',
-    '.crow span{display:block;color:#999;font-size:13px;margin-bottom:8px}',
-    '.seg{display:flex;gap:8px}',
-    '.sg{flex:1;text-align:center;padding:10px 0;border:1px solid #333;border-radius:8px;cursor:pointer;color:#ccc}',
-    '.sg.on{background:#2ecc71;color:#041;border-color:#2ecc71}',
+    '*{box-sizing:border-box}',
+    'body{font-family:-apple-system,"Helvetica Neue",Helvetica,Arial,sans-serif;margin:0;',
+    'padding:28px 20px 40px;background:#fff;color:#000;font-size:16px;line-height:1.3}',
+    'h1{font-family:Georgia,"Times New Roman",serif;font-size:30px;font-weight:bold;margin:0}',
+    'p.tag{font-family:Georgia,serif;font-style:italic;color:#666;margin:4px 0 0}',
+    'h2{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#000;',
+    'margin:32px 0 0;padding-bottom:8px;border-bottom:2px solid #000}',
+    '.row{display:flex;align-items:center;justify-content:space-between;gap:16px;',
+    'padding:14px 0;border-bottom:1px solid #ddd;cursor:pointer}',
+    '.row small{display:block;color:#777;font-size:13px;margin-top:3px}',
+    '.lbl{padding:14px 0 10px}',
+    '.seg{display:flex;border:1.5px solid #000;border-radius:8px;overflow:hidden}',
+    '.seg b{flex:1;text-align:center;padding:10px 0;font-weight:normal;cursor:pointer;',
+    'border-left:1.5px solid #000}',
+    '.seg b:first-child{border-left:0}',
+    '.seg b.on{background:#000;color:#fff}',
+    '.blk{padding-bottom:14px;border-bottom:1px solid #ddd}',
+    'input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;width:46px;',
+    'height:28px;border-radius:14px;border:1.5px solid #000;background:#fff;position:relative;',
+    'margin:0;cursor:pointer;transition:background .15s}',
+    'input[type=checkbox]:after{content:"";position:absolute;top:3px;left:3px;width:19px;',
+    'height:19px;border-radius:50%;background:#000;transition:left .15s}',
+    'input[type=checkbox]:checked{background:#000}',
+    'input[type=checkbox]:checked:after{left:21px;background:#fff}',
     '.srow{display:flex;flex-wrap:wrap;gap:8px}',
-    '.sw{width:30px;height:30px;border-radius:8px;cursor:pointer}',
-    '.sw.sel{outline:3px solid #2ecc71;outline-offset:2px}',
-    'button{width:100%;padding:14px;font-size:16px;border:0;border-radius:10px;background:#2ecc71;color:#041;border:none;font-weight:bold;margin-top:10px}',
-    'button.alt{background:#444;color:#eee;font-weight:normal}',
+    '.sw{width:30px;height:30px;border-radius:50%;cursor:pointer;border:1px solid #bbb}',
+    '.sw.sel{outline:2px solid #000;outline-offset:2px}',
+    'button{display:block;width:100%;padding:15px;font-size:16px;border-radius:8px;',
+    'margin-top:12px;cursor:pointer;font-family:inherit}',
+    'button.save{background:#000;color:#fff;border:1.5px solid #000;font-weight:bold;margin-top:32px}',
+    'button.alt{background:#fff;color:#000;border:1.5px solid #000}',
     '</style></head><body>',
-    '<h1>&#x1F41F; Gyotaku</h1>',
-    '<p class="sub">How often should a new fish be drawn?</p>',
-    '<label class="opt"><input type="radio" name="iv" value="60"' +
-        (s.interval === 60 ? ' checked' : '') +
-        '>Every minute<small>A new fish every 60 seconds &mdash; rapid switching</small></label>',
-    '<label class="opt"><input type="radio" name="iv" value="3600"' +
-        (s.interval === 3600 ? ' checked' : '') +
-        '>Every hour<small>A new fish every 3600 seconds</small></label>',
-    '<label class="opt"><input type="radio" name="iv" value="43200"' +
-        (s.interval === 43200 ? ' checked' : '') +
-        '>Every 12 hours<small>A new fish twice a day</small></label>',
-    '<label class="chk"><input type="checkbox" id="bd"' + (s.border ? ' checked' : '') +
-        '> Draw a border around the fish<small>Borderless mode lets the fish fill the whole screen</small></label>',
-    '<label class="chk"><input type="checkbox" id="tsm"' + (s.seedmode ? ' checked' : '') +
-        '> Seed fish with time &amp; date<small>Seeded from the exact date and time, so each hour (or minute) and each day gets its own fish. A Latin name is made up from the same date and time</small></label>',
-    '<label class="chk"><input type="checkbox" id="vrt"' + (s.vertical ? ' checked' : '') +
-        '> Draw the fish vertically<small>The fish swims upwards and is drawn bigger; the time and date move to a column on the right</small></label>',
-    '<label class="chk"><input type="checkbox" id="flk"' + (s.flick ? ' checked' : '') +
-        '> Flick to draw a new fish<small>Flick your wrist to draw a new random fish. It stays until the next interval starts</small></label>',
-    '<label class="chk"><input type="checkbox" id="sst"' + (s.showstats ? ' checked' : '') +
-        '> Show how each fish was made<small>Body type, drawing time, line count and memory, in the corner while a new fish is drawn</small></label>',
-    '<p class="sub">Colours</p>',
-    '<div class="crow"><span>Line thickness</span><div class="seg" id="lwseg">',
-    '<b class="sg' + (s.lw === 1 ? ' on' : '') + '" data-v="1" onclick="segpick(this)">Thin</b>',
-    '<b class="sg' + (s.lw === 2 ? ' on' : '') + '" data-v="2" onclick="segpick(this)">Normal</b>',
-    '<b class="sg' + (s.lw === 3 ? ' on' : '') + '" data-v="3" onclick="segpick(this)">Bold</b>',
-    '</div></div>',
-    '<div class="crow"><span>Background</span>' + swatches('bgs', s.bgcolor) + '</div>',
-    '<div class="crow"><span>Fish</span>' + swatches('fgs', s.fgcolor) + '</div>',
-    '<div class="crow"><span>Text</span>' + swatches('txs', s.textcolor) + '</div>',
+    '<h1>Gyotaku</h1>',
+    '<p class="tag">A new fish, drawn on your wrist</p>',
+
+    '<h2>New fish</h2>',
+    '<div class="lbl">How often</div>',
+    '<div class="blk">' + seg('ivseg', s.interval,
+        [[60, 'Minute'], [3600, 'Hour'], [43200, '12 hours']]) + '</div>',
+    tog('tsm', s.seedmode, 'Seed with the date and time',
+        'Each hour and day gets its own fish and name. Off: a random named fish'),
+    tog('flk', s.flick, 'Flick for a new fish', 'Lasts until the next one is due'),
+
+    '<h2>Layout</h2>',
+    tog('vrt', s.vertical, 'Vertical', 'A bigger fish, with the time and date beside it'),
+    tog('bd', s.border, 'Border', ''),
+    tog('sst', s.showstats, 'Show how each fish was made',
+        'Briefly, in place of the date'),
+
+    '<h2>Sound</h2>',
+    '<div class="lbl">Pencil scribbling while a fish is drawn</div>',
+    '<div class="blk">' + seg('sndseg', s.sound, [[0, 'Off'], [1, 'Quiet'], [2, 'Normal']]) +
+        '</div>',
+
+    '<h2>Look</h2>',
+    '<div class="lbl">Line</div>',
+    '<div class="blk">' + seg('lwseg', s.lw, [[1, 'Thin'], [2, 'Normal'], [3, 'Bold']]) + '</div>',
+    '<div class="lbl">Background</div><div class="blk">' + swatches('bgs', s.bgcolor) + '</div>',
+    '<div class="lbl">Fish</div><div class="blk">' + swatches('fgs', s.fgcolor) + '</div>',
+    '<div class="lbl">Text</div><div class="blk">' + swatches('txs', s.textcolor) + '</div>',
     '<button class="alt" onclick="rand()">' +
-        (PALETTE.length < 3 ? 'Random (invert)' : 'Random colours') + '</button>',
-    '<button onclick="save()">Save</button>',
+        (PALETTE.length < 3 ? 'Invert' : 'Random colours') + '</button>',
+
+    '<button class="save" onclick="save()">Save</button>',
     '<script>',
     'var PALETTE=' + JSON.stringify(PALETTE) + ';',
     'function pick(el){var r=el.parentNode,k=r.getElementsByClassName("sw");',
     'for(var i=0;i<k.length;i++)k[i].className="sw";el.className="sw sel";}',
-    'function segpick(el){var k=el.parentNode.getElementsByClassName("sg");',
-    'for(var i=0;i<k.length;i++)k[i].className="sg";el.className="sg on";}',
+    'function segpick(el){var k=el.parentNode.getElementsByTagName("b");',
+    'for(var i=0;i<k.length;i++)k[i].className="";el.className="on";}',
+    'function segv(id){return parseInt(document.querySelector("#"+id+" b.on").getAttribute("data-v"),10);}',
     'function pickv(id,v){var r=document.getElementById(id),k=r.getElementsByClassName("sw");',
     'for(var i=0;i<k.length;i++)k[i].className=k[i].getAttribute("data-v")==String(v)?"sw sel":"sw";}',
-    'function rand(){if(PALETTE.length<3){var b=Math.random()<0.5?0:1;',
+    'function rand(){if(PALETTE.length<3){var b=sel("bgs")==PALETTE[0]?1:0;',
     'pickv("bgs",PALETTE[b]);pickv("fgs",PALETTE[1-b]);pickv("txs",PALETTE[1-b]);return;}',
     'var out=[];while(out.length<3){var v=PALETTE[Math.floor(Math.random()*PALETTE.length)];',
     'if(out.indexOf(v)<0)out.push(v);}',
     'pickv("bgs",out[0]);pickv("fgs",out[1]);pickv("txs",out[2]);}',
     'function sel(id){var e=document.getElementById(id).getElementsByClassName("sel")[0];',
     'return e?parseInt(e.getAttribute("data-v"),10):192;}',
+    'function chk(id){return document.getElementById(id).checked?1:0;}',
     'function save(){',
-    'var v=document.querySelector("input[name=iv]:checked").value;',
-    'var lw=document.querySelector("#lwseg .sg.on").getAttribute("data-v");',
-    'var p={interval:parseInt(v,10),',
-    'border:document.getElementById("bd").checked?1:0,',
-    'seedmode:document.getElementById("tsm").checked?1:0,',
-    'flick:document.getElementById("flk").checked?1:0,',
-    'showstats:document.getElementById("sst").checked?1:0,',
-    'vertical:document.getElementById("vrt").checked?1:0,',
-    'lw:parseInt(lw,10),',
+    'var p={interval:segv("ivseg"),border:chk("bd"),seedmode:chk("tsm"),flick:chk("flk"),',
+    'showstats:chk("sst"),vertical:chk("vrt"),lw:segv("lwseg"),sound:segv("sndseg"),',
     'bgcolor:sel("bgs"),fgcolor:sel("fgs"),textcolor:sel("txs")};',
     'var r=encodeURIComponent(JSON.stringify(p));',
     'var m=location.href.match(/[?&]return_to=([^&]*)/);',
@@ -222,13 +250,14 @@ Pebble.addEventListener('webviewclosed', function (e) {
         FLICK: settings.flick ? 1 : 0,
         SHOWSTATS: settings.showstats ? 1 : 0,
         VERTICAL: settings.vertical ? 1 : 0,
+        SOUND: sndv(settings.sound, s_settings.sound),
       };
       cacheSettings(upd);
       console.log('settings: interval=' + s_settings.interval +
           ' border=' + s_settings.border + ' seedmode=' + s_settings.seedmode +
           ' bg=' + s_settings.bgcolor + ' fish=' + s_settings.fgcolor +
           ' text=' + s_settings.textcolor + ' lw=' + s_settings.lw +
-          ' flick=' + s_settings.flick);
+          ' flick=' + s_settings.flick + ' sound=' + s_settings.sound);
       Pebble.sendAppMessage(upd,
           function () { console.log('settings sent'); },
           function (err) { console.log('settings send failed: ' + JSON.stringify(err)); });

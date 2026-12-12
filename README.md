@@ -51,8 +51,13 @@ on the watch and adds flick, a vertical layout and a stats panel.
   on the left, drawn bigger (about 15%), with the time and date stacked in a
   column on the right and the name along the bottom.
 - **How it was made** (optional, on by default): when a new fish appears, a
-  small panel shows its body type and pattern, how long it took, its line
-  count and size, and the memory used; it hides 10 s after the fish is drawn.
+  small panel in place of the date shows its body type and pattern, how long
+  it took, its line count and size, and the memory used; the date comes back
+  10 s after the fish is drawn.
+- **Scribble sound** (optional, off by default): while a fish is drawn, the
+  speaker plays pencil-on-paper scratching, synthesised on the watch in step
+  with the pen: louder on long lines, with short breaks where the pen lifts.
+  Quiet or Normal; silent when the watch is muted or in Quiet Time.
 - Settings are persisted on the watch, so everything survives reboots and
   phone disconnections.
 - The current fish is saved when the watchface closes, so coming back to it
@@ -73,6 +78,7 @@ Open the config page from the Pebble app (watchface → settings):
 | Draw the fish vertically | on/off |
 | Flick to draw a new fish | on/off |
 | Show how each fish was made | on/off |
+| Scribble sound | Off / Quiet / Normal |
 
 ## Building
 

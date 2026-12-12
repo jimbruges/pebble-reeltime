@@ -6,9 +6,9 @@
 |---|---|
 | Name | Gyotaku |
 | Type | Watchface |
-| Version | 1.0.0 |
+| Version | 1.1.0 |
 | Platforms | emery (Pebble Time 2, 200×228), flint (Pebble 2 Duo, 144×168) |
-| PBW | `Gyotaku-1.0.0.pbw` (from the GitHub release) |
+| PBW | `Gyotaku-1.1.0.pbw` (from the GitHub release) |
 | Tagline | A new fish, generated and drawn right on your wrist |
 | Source code URL | https://github.com/CATEIN/Gyotaku |
 | Category | not required for watchfaces |
@@ -24,7 +24,8 @@ Features:
 - New fish every minute, hour or 12 hours, or flick your wrist for one
 - Each fish gets a Latin species name
 - Horizontal layout, or a vertical one that draws the fish bigger with the time and date stacked beside it
-- Optional panel showing how each fish was made (texture, time, lines, memory)
+- Optional panel showing how each fish was made (texture, time, lines, memory), shown in place of the date
+- Optional scribble sound: pencil-on-paper scratching while the fish is drawn
 - Time-seed mode: the fish comes from the exact date and time, so every hour has its own fish; or random named fish
 - Colour themes: 19 presets, or your own background, fish and text colours
 - Optional border and three line weights
@@ -41,10 +42,14 @@ emery (200×228), in order:
 2. `screenshots/emery/2-vertical.png` — vertical layout
 3. `screenshots/emery/3-colour-oxford.png` — Oxford blue / chrome yellow / white, named mode
 4. `screenshots/emery/4-vertical-inverted.png` — white on black, vertical
-5. `screenshots/emery/5-stats-panel.png` — pastel yellow / midnight green, border, stats panel showing
+5. `screenshots/emery/5-stats-panel.png` — stats panel in place of the date
 
-flint (144×168):
-1. `screenshots/flint/1-vertical.png` — vertical layout on a real Pebble 2 Duo
+flint (144×168), from a real Pebble 2 Duo:
+1. `screenshots/flint/1-horizontal.png` — default black on white
+2. `screenshots/flint/2-vertical.png` — vertical layout
+3. `screenshots/flint/3-inverted.png` — white on black
+4. `screenshots/flint/4-vertical-inverted.png` — white on black, vertical
+5. `screenshots/flint/5-stats-panel.png` — stats panel in place of the date
 
 ## Banner
 

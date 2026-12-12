@@ -18,7 +18,7 @@
 
 // The work units run on a stack of their own, taken from the end of the
 // pool given to fishgen_begin (deepest use measured is logged as stack_peak).
-#define FG_STACK_BYTES 1440  // ~1120 used at most (the head), plus ~30%
+#define FG_STACK_BYTES 1344  // ~1164 used at most (the head), plus ~15%
 
 typedef struct {
   uint8_t *data;    // malloc'd; caller frees

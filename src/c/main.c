@@ -24,6 +24,7 @@
 #define PKEY_FLICK 8
 #define PKEY_STATS 9
 #define PKEY_VERTICAL 10
+#define PKEY_SOUND 11
 // the shown fish, saved on exit so reopening the face doesn't regenerate it:
 // a header, then the byte stream in PERSIST_DATA_MAX_LENGTH chunks
 #define PKEY_CACHE_HDR 20
@@ -81,7 +82,7 @@
 #define DBG_LOG(...)
 #endif
 
-#define INBOX_SIZE 256
+#define INBOX_SIZE 160  // the biggest message (all settings) is 122 bytes
 #define OUTBOX_SIZE 128
 
 #define REVEAL_TICK_MS 50
@@ -94,7 +95,7 @@
 #define GEN_POOL_MIN 12288
 // Left free while a fish is generated: the system allocates from the app's
 // heap too (timers, text drawing with the custom fonts, incoming messages).
-#define GEN_HEAP_RESERVE 1024
+#define GEN_HEAP_RESERVE 512  // measured use while generating: under 10 bytes
 #define GEN_SLICE_MS 40        // work per timer callback
 #define GEN_GAP_MS 5           // pause between slices so the UI stays live
 
@@ -213,6 +214,146 @@ static void prv_compute_layout(void) {
   }
 }
 
+// --- scribble sound ---------------------------------------------------
+// While a fish is drawn, the speaker plays pencil-on-paper noise made on the
+// fly: high-passed noise that swells with a back-and-forth stroke rhythm, is
+// louder while more line is being drawn, and drops out briefly where the pen
+// lifts between lines. Integer maths only (see GEN notes above).
+
+#define SND_RATE 16000
+#define SND_TICK_SAMPLES (SND_RATE * REVEAL_TICK_MS / 1000)
+#define SND_CHUNK 200
+#define SND_LIFT_SAMPLES (SND_RATE / 200)  // 5 ms of quiet per pen lift
+
+static int s_sound = 0;  // 0 off, 1 quiet, 2 normal
+static bool s_snd_on = false;
+static uint32_t s_snd_rng = 0x9E3779B9u;
+static int s_snd_level;           // loudness now, 0..65535
+static int s_snd_prev, s_snd_lp;  // filter state
+static int s_snd_lfo, s_snd_lfo_step;  // stroke rhythm (triangle phase)
+static int s_snd_avg_ink;         // line drawn per tick, on average
+static uint32_t s_snd_off;        // ink counted up to here in the stream
+static int s_snd_polys;           // polylines counted so far
+
+static uint32_t prv_snd_rand(void) {
+  uint32_t x = s_snd_rng;
+  x ^= x << 13;
+  x ^= x >> 17;
+  x ^= x << 5;
+  return s_snd_rng = x;
+}
+
+// How much line (in bytes of the fish stream: about one per short step) is
+// in the polylines from s_snd_off through number `upto`; *starts gets the
+// number of pen-downs on the way.
+static int prv_snd_ink(int upto, int *starts) {
+  const uint8_t *p = s_fish + s_snd_off;
+  const uint8_t *end = s_fish + s_fish_len;
+  int ink = 0, n = 0;
+  while (p < end) {
+    if (*p == FG_START) {
+      if (s_snd_polys >= upto) {
+        break;
+      }
+      s_snd_polys++;
+      n++;
+      p += 3;
+    } else if (*p == FG_ABS) {
+      ink += 3;
+      p += 3;
+    } else {
+      ink++;
+      p++;
+    }
+  }
+  s_snd_off = (uint32_t)(p - s_fish);
+  *starts = n;
+  return ink;
+}
+
+// Make and queue one reveal tick of sound; `fade` ramps it out.
+static void prv_snd_tick(int ink, int starts, bool fade) {
+  int target = ink * 40000 / s_snd_avg_ink;
+  if (target > 65535) {
+    target = 65535;
+  }
+  // one pen lift per tick at most, at a random point and of random length:
+  // evenly spaced lifts chopped the sound into a buzz
+  int lift_at = -1, lift_len = 0;
+  if (starts > 0) {
+    lift_at = (int)(prv_snd_rand() % SND_TICK_SAMPLES);
+    lift_len = SND_LIFT_SAMPLES / 2 + (int)(prv_snd_rand() % SND_LIFT_SAMPLES);
+  }
+  int8_t buf[SND_CHUNK];
+  for (int i0 = 0; i0 < SND_TICK_SAMPLES; i0 += SND_CHUNK) {
+    for (int j = 0; j < SND_CHUNK; j++) {
+      int i = i0 + j;
+      bool lift = i >= lift_at && i < lift_at + lift_len;
+      int tgt = (lift || fade) ? 0 : target;
+      // ~16 ms glide: smooths the steps between ticks (heard as a 20 Hz
+      // flutter with a faster one)
+      s_snd_level += (tgt - s_snd_level) >> 8;
+      uint32_t r = prv_snd_rand();
+      int n = (int)(r >> 24) - 128;
+      int hp = n - s_snd_prev;  // high-pass: the hiss of graphite
+      s_snd_prev = n;
+      s_snd_lp += (hp - s_snd_lp) >> 1;  // take the edge off the top
+      int v = s_snd_lp;
+      if ((r & 0x3FF) < 6) {
+        v *= 3;  // the odd grain of paper catching the tip
+      }
+      s_snd_lfo += s_snd_lfo_step;
+      if (s_snd_lfo >= 131072) {  // a new stroke: vary its speed
+        s_snd_lfo -= 131072;
+        s_snd_lfo_step = 40 + (int)(prv_snd_rand() % 70);
+      }
+      int tri = s_snd_lfo < 65536 ? s_snd_lfo : 131071 - s_snd_lfo;
+      int env = 36000 + tri * 3 / 8;  // pressure through the stroke
+      int out = (v * (env >> 8)) >> 9;
+      out = (out * (s_snd_level >> 8)) >> 8;
+      buf[j] = (int8_t)(out > 127 ? 127 : out < -127 ? -127 : out);
+    }
+    speaker_stream_write(buf, SND_CHUNK);
+  }
+}
+
+static void prv_snd_stop(void) {
+  if (s_snd_on) {
+    speaker_stop();
+    s_snd_on = false;
+  }
+}
+
+static void prv_snd_start(void) {
+  prv_snd_stop();
+  if (!s_sound || !s_fish || s_fish_polys == 0 || speaker_is_muted()) {
+    return;
+  }
+  s_snd_off = 0;
+  s_snd_polys = 0;
+  s_snd_avg_ink = (int)(s_fish_len - 3 * s_fish_polys) / REVEAL_TOTAL_TICKS;
+  if (s_snd_avg_ink < 1) {
+    s_snd_avg_ink = 1;
+  }
+  s_snd_level = 0;
+  s_snd_prev = s_snd_lp = 0;
+  s_snd_lfo = 0;
+  s_snd_lfo_step = 80;
+  s_snd_on = speaker_stream_open(SpeakerPcmFormat_16kHz_8bit, s_sound == 2 ? 80 : 40);
+  if (s_snd_on) {  // two ticks of lead so the stream doesn't run dry (a gap
+    prv_snd_tick(0, 0, false);  // every tick would be heard as a buzz)
+    prv_snd_tick(0, 0, false);
+  }
+}
+
+static void prv_snd_end(void) {
+  if (s_snd_on) {
+    prv_snd_tick(0, 0, true);
+    speaker_stream_close();  // plays out what is queued
+    s_snd_on = false;
+  }
+}
+
 // --- reveal animation -------------------------------------------------
 
 static void prv_reveal_step(void *ctx) {
@@ -220,6 +361,7 @@ static void prv_reveal_step(void *ctx) {
   if (s_reveal_tick >= REVEAL_TOTAL_TICKS || s_fish_polys == 0) {
     s_reveal_shown = s_fish_polys;
     layer_mark_dirty(s_fish_layer);
+    prv_snd_end();
     return;
   }
   s_reveal_tick++;
@@ -231,6 +373,11 @@ static void prv_reveal_step(void *ctx) {
     s_reveal_shown = target;
     layer_mark_dirty(s_fish_layer);
   }
+  if (s_snd_on) {
+    int starts;
+    int ink = prv_snd_ink(target, &starts);
+    prv_snd_tick(ink, starts, false);
+  }
   s_reveal_timer = app_timer_register(REVEAL_TICK_MS, prv_reveal_step, NULL);
 }
 
@@ -241,6 +388,7 @@ static void prv_start_reveal(void) {
   }
   s_reveal_tick = 0;
   s_reveal_shown = 0;
+  prv_snd_start();
   s_reveal_timer = app_timer_register(REVEAL_TICK_MS, prv_reveal_step, NULL);
 }
 
@@ -323,19 +471,6 @@ static void prv_fish_layer_update(Layer *layer, GContext *ctx) {
     cur = next;
   }
 
-  if (s_stats_visible && s_stats[0]) {
-    GRect box = GRect(2, 1, bounds.size.w - 4, bounds.size.h - 2);
-    GSize sz = graphics_text_layout_get_content_size(
-        s_stats, s_stats_font, box, GTextOverflowModeWordWrap, GTextAlignmentLeft);
-    if (s_vertical) {  // the head is at the top; use the bottom corner
-      box.origin.y = bounds.size.h - sz.h - 4 - NAME_STRIP;
-    }
-    graphics_context_set_fill_color(ctx, s_bg);
-    graphics_fill_rect(ctx, GRect(0, box.origin.y - 1, sz.w + 5, sz.h + 4), 0, GCornerNone);
-    graphics_context_set_text_color(ctx, s_txt);
-    graphics_draw_text(ctx, s_stats, s_stats_font, box, GTextOverflowModeWordWrap,
-                       GTextAlignmentLeft, NULL);
-  }
 }
 
 static void prv_labels_layer_update(Layer *layer, GContext *ctx) {
@@ -358,19 +493,43 @@ static void prv_labels_layer_update(Layer *layer, GContext *ctx) {
     graphics_draw_text(ctx, s_name, s_name_font, s_name_box,
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
   }
+  bool stats = s_stats_visible && s_stats[0];
   if (s_vertical) {
-    for (int k = 0; k < 5; k++) {
+    for (int k = 0; k < (stats ? 2 : 5); k++) {
       graphics_draw_text(ctx, s_col_str[k], k < 2 ? s_serif : s_date_font, s_col_box[k],
                          GTextOverflowModeFill, GTextAlignmentCenter, NULL);
     }
-    return;
+  } else {
+    graphics_draw_text(ctx, s_time_str, s_serif, s_time_box,
+                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter,
+                       NULL);
+    if (!stats) {
+      graphics_draw_text(ctx, s_date_str, s_date_font, s_date_box,
+                         GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter,
+                         NULL);
+    }
   }
-  graphics_draw_text(ctx, s_time_str, s_serif, s_time_box,
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter,
-                     NULL);
-  graphics_draw_text(ctx, s_date_str, s_date_font, s_date_box,
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter,
-                     NULL);
+  if (stats) {  // in the date's place, so the fish stays in view
+    GRect r = layer_get_bounds(layer);
+    GRect box = s_vertical
+                    ? GRect(s_col_box[2].origin.x, s_col_box[2].origin.y + 4, V_COL_W,
+                            r.size.h - NAME_STRIP - s_col_box[2].origin.y - 4)
+                    : GRect(0, DATE_Y, r.size.w, r.size.h - DATE_Y);
+    GFont f = s_stats_font;
+    GSize sz = graphics_text_layout_get_content_size(s_stats, f, box, GTextOverflowModeWordWrap,
+                                                     GTextAlignmentCenter);
+    if (sz.h > box.size.h) {
+      f = fonts_get_system_font(FONT_KEY_GOTHIC_09);
+      sz = graphics_text_layout_get_content_size(s_stats, f, box, GTextOverflowModeWordWrap,
+                                                 GTextAlignmentCenter);
+    }
+    if (sz.h < box.size.h) {  // centred in its space (fonts sit ~2 px low)
+      box.origin.y += (box.size.h - sz.h) / 2 - 2;
+      box.size.h = sz.h + 4;
+    }
+    graphics_draw_text(ctx, s_stats, f, box, GTextOverflowModeWordWrap, GTextAlignmentCenter,
+                       NULL);
+  }
 }
 
 // The larger italic if the whole name fits on one line, else the smaller
@@ -426,7 +585,7 @@ static void prv_hide_stats(void *ctx) {
   s_stats_timer = NULL;
   if (s_stats_visible) {
     s_stats_visible = false;
-    layer_mark_dirty(s_fish_layer);
+    layer_mark_dirty(s_labels_layer);
   }
 }
 
@@ -434,6 +593,9 @@ static void prv_cancel_stats(void) {
   if (s_stats_timer) {
     app_timer_cancel(s_stats_timer);
     s_stats_timer = NULL;
+  }
+  if (s_stats_visible && s_labels_layer) {
+    layer_mark_dirty(s_labels_layer);
   }
   s_stats_visible = false;
 }
@@ -455,15 +617,20 @@ static void prv_set_stats(const FishStats *st, uint32_t ms, uint16_t polys) {
   }
   prv_fmt_k(out, sizeof(out), st->out_bytes);
   prv_fmt_k(mem, sizeof(mem), st->arena_peak);
-  const char *note = st->truncated ? "\nsimplified, some lines cut"
-                     : st->eps_x100 > 46 ? "\nsimplified to fit"
-                                       : "";
-  snprintf(s_stats, sizeof(s_stats), "%s%s\n%ss, %lu steps\n%u lines, %s KB\n%s KB memory%s",
-           BODY[st->scale_type & 3], PATTERN[st->pattern_type < 5 ? st->pattern_type : 0], t,
-           (unsigned long)st->units, (unsigned)polys, out, mem, note);
+  const char *note = st->truncated ? ", lines cut" : st->eps_x100 > 46 ? ", simplified" : "";
+  const char *body = BODY[st->scale_type & 3];
+  const char *pat = PATTERN[st->pattern_type < 5 ? st->pattern_type : 0];
+  if (s_vertical) {  // a narrow column where the date was
+    snprintf(s_stats, sizeof(s_stats), "%s%s\n%ss\n%u lines\n%s KB\n%s KB mem%s", body, pat, t,
+             (unsigned)polys, out, mem, note[0] ? "\nsimplified" : "");
+  } else {  // three lines across the screen where the date was
+    snprintf(s_stats, sizeof(s_stats), "%s%s\n%ss, %lu steps, %u lines\n%s KB, %s KB memory%s",
+             body, pat, t, (unsigned long)st->units, (unsigned)polys, out, mem, note);
+  }
   prv_cancel_stats();
   if (s_show_stats) {
     s_stats_visible = true;
+    layer_mark_dirty(s_labels_layer);
     // stay up through the reveal animation and a while after it
     s_stats_timer = app_timer_register(REVEAL_TICK_MS * REVEAL_TOTAL_TICKS + STATS_SHOW_MS,
                                        prv_hide_stats, NULL);
@@ -493,6 +660,7 @@ static void prv_free_fish(void) {
     app_timer_cancel(s_reveal_timer);
     s_reveal_timer = NULL;
   }
+  prv_snd_stop();
   if (s_fish) {
     free(s_fish);
     s_fish = NULL;
@@ -764,6 +932,7 @@ static void prv_send_settings_reply(void *ctx) {
   dict_write_int32(iter, MESSAGE_KEY_FLICK, s_flick);
   dict_write_int32(iter, MESSAGE_KEY_SHOWSTATS, s_show_stats);
   dict_write_int32(iter, MESSAGE_KEY_VERTICAL, s_vertical);
+  dict_write_int32(iter, MESSAGE_KEY_SOUND, s_sound);
   r = app_message_outbox_send();
   if (r != APP_MSG_OK) {
     if (s_reply_tries++ < 4) {
@@ -891,6 +1060,20 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
     }
   }
 
+  tuple = dict_find(iter, MESSAGE_KEY_SOUND);
+  if (tuple) {
+    int v = tuple->value->int32;
+    v = v < 0 ? 0 : v > 2 ? 2 : v;
+    if (v != s_sound) {
+      DBG_LOG("sound -> %d", v);
+      s_sound = v;
+      persist_write_int(PKEY_SOUND, v);
+      if (!v) {
+        prv_snd_stop();
+      }
+    }
+  }
+
   tuple = dict_find(iter, MESSAGE_KEY_SHOWSTATS);
   if (tuple) {
     int v = tuple->value->int32 ? 1 : 0;
@@ -900,7 +1083,7 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
       persist_write_int(PKEY_STATS, v);
       if (!v && s_stats_visible) {
         prv_cancel_stats();
-        layer_mark_dirty(s_fish_layer);
+        layer_mark_dirty(s_labels_layer);
       }
     }
   }
@@ -983,6 +1166,7 @@ static void prv_window_unload(Window *window) {
     app_timer_cancel(s_reveal_timer);
     s_reveal_timer = NULL;
   }
+  prv_snd_stop();
   prv_stop_gen();
   prv_cancel_stats();
   layer_destroy(s_fish_layer);
@@ -1037,6 +1221,10 @@ static void prv_init(void) {
   }
   if (persist_exists(PKEY_STATS)) {
     s_show_stats = persist_read_int(PKEY_STATS) ? 1 : 0;
+  }
+  if (persist_exists(PKEY_SOUND)) {
+    int v = persist_read_int(PKEY_SOUND);
+    s_sound = v < 0 ? 0 : v > 2 ? 2 : v;
   }
   s_stats_font = fonts_get_system_font(STATS_FONT_KEY);
   srand((unsigned)time(NULL));
